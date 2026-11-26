@@ -32,6 +32,39 @@ void main() {
       );
       expect(filtered.map((m) => m['id']), contains('qpay'));
     });
+
+    // The fallback is what a customer sees when the registry call fails. It
+    // used to contain five rails that cannot settle; the server refuses all
+    // five and the app offered them anyway. If anyone adds one back here,
+    // this fails before a customer finds out the hard way.
+    test('the offline fallback offers nothing but the credentialed rail', () {
+      expect(kDefaultWalletFundingMethods, hasLength(1));
+      expect(kDefaultWalletFundingMethods.single['id'], 'qpay');
+
+      for (final dead in ['ebirr_coop', 'ebirr_kaafi', 'waafi', 'edahab', 'sahay']) {
+        expect(
+          kDefaultWalletFundingMethods.any((m) => m['id'] == dead),
+          isFalse,
+          reason: '$dead has no credentials on the server; offering it offline '
+              'puts the customer in front of a button that cannot work',
+        );
+      }
+    });
+
+    // The flip side: the allow-list must still PASS eBirr through, so that
+    // enabling it server-side is all it takes. An app release must not be on
+    // the critical path the day the credentials arrive.
+    test('eBirr Coop and Kaafi display when the server offers them', () {
+      final filtered = filterWalletFundingMethods([
+        {'id': 'qpay', 'name': 'All Banks', 'enabled': true, 'can_use': true},
+        {'id': 'ebirr_coop', 'name': 'eBirr (Coop)', 'enabled': true, 'can_use': true},
+        {'id': 'ebirr_kaafi', 'name': 'eBirr (Kaafi)', 'enabled': true, 'can_use': true},
+      ]);
+      expect(
+        filtered.map((m) => m['id']),
+        containsAll(['qpay', 'ebirr_coop', 'ebirr_kaafi']),
+      );
+    });
   });
 
   group('QPay availability', () {

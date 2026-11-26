@@ -1,4 +1,10 @@
-/// Methods allowed for wallet top-up / withdraw (no wallet, no COD).
+/// Codes this screen will DISPLAY if the server offers them (no wallet — you
+/// cannot top a wallet up from itself — and no COD).
+///
+/// This is an allow-list, not an offer. A code being here means "render it if
+/// the API sends it", never "show it regardless". eBirr Coop and Kaafi are
+/// listed so that the day their credentials land on the server and
+/// `payments:sync-methods` activates them, they appear with no app release.
 const Set<String> kWalletFundingMethodCodes = {
   'qpay',
   'waafi',
@@ -20,13 +26,26 @@ const List<String> kWalletFundingMethodOrder = [
   'ebirr',
 ];
 
+/// What to show when the registry cannot be reached at all.
+///
+/// THIS LIST USED TO CONTAIN SIX METHODS: qpay, ebirr_coop, ebirr_kaafi,
+/// waafi, edahab and sahay, every one of them `enabled: true`. Five of those
+/// six cannot take a single birr. The server refuses them three times over —
+/// `payments.retired` in version control, PAYMENT_GATEWAYS_ENABLED on the box,
+/// and the credential guard in App\Support\PaymentGatewayCredentials — and the
+/// app handed them to the customer anyway the moment one API call failed.
+///
+/// That is not a hypothetical. Hargeisa advertised Waafi and eDahab for weeks
+/// with neither active, and nobody reported it, because a customer who taps a
+/// dead option does not file a bug: they put the phone down. A fallback that
+/// invents a payment rail is worse than no fallback, because the failure
+/// arrives after the customer has committed.
+///
+/// So the fallback is now the one rail that is actually credentialed. Every
+/// other method must come from the server, which is the only thing that knows
+/// whether it can settle.
 const List<Map<String, dynamic>> kDefaultWalletFundingMethods = [
-  {'id': 'qpay', 'name': 'QPay', 'enabled': true, 'can_use': true},
-  {'id': 'ebirr_coop', 'name': 'eBirr (Coop)', 'enabled': true},
-  {'id': 'ebirr_kaafi', 'name': 'eBirr (Kaafi)', 'enabled': true},
-  {'id': 'waafi', 'name': 'Waafi Pay', 'enabled': true},
-  {'id': 'edahab', 'name': 'eDahab', 'enabled': true},
-  {'id': 'sahay', 'name': 'Sahay', 'enabled': true},
+  {'id': 'qpay', 'name': 'All Banks', 'enabled': true, 'can_use': true},
 ];
 
 List<Map<String, dynamic>> filterWalletFundingMethods(
