@@ -1492,11 +1492,12 @@ class _TrackingOrderCard extends StatelessWidget {
             ...items.asMap().entries.map((entry) {
               final i = entry.key;
               final item = entry.value;
+              final state = timelineStepState(item);
               return _TrackingItem(
                 title: item['event']?.toString() ?? '—',
                 date: _formatTimestamp(context, item['timestamp']),
-                isActive: item['status'] == 'current',
-                isCompleted: item['status'] == 'completed',
+                isActive: state == TimelineStepState.current,
+                isCompleted: state == TimelineStepState.completed,
                 isLast: i == items.length - 1,
               );
             }),

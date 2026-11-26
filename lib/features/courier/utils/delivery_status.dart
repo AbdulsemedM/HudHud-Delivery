@@ -53,3 +53,29 @@ String trackingHeadline(AppLocalizations l10n, String raw) {
   }
   return l10n.trackingStatusOnTheWay;
 }
+
+/// How a step in the "Tracking Order" timeline should be drawn.
+enum TimelineStepState { completed, current, upcoming }
+
+/// Reads one timeline event from the tracking API.
+///
+/// The customer tracking endpoint sends the progress flag as `state`
+/// (`completed` / `current`) and uses `status` for the delivery status the
+/// event stands for (`pending`, `delivered`, ...). The screen used to read
+/// `status == 'completed'`, which never matched, so no finished step was
+/// ticked. Older endpoints still put `completed` in `status`, so that is
+/// kept as a fallback.
+///
+/// A delivered order's last event arrives as `current`; it is finished, so it
+/// is ticked like the steps before it rather than shown as in progress.
+TimelineStepState timelineStepState(Map<String, dynamic> event) {
+  final flag = (event['state'] ?? event['status'])?.toString().toLowerCase();
+  if (flag == 'completed') return TimelineStepState.completed;
+  if (flag == 'current') {
+    final status = normalizeDeliveryStatus(event['status']?.toString());
+    return status == 'delivered' || status == 'done'
+        ? TimelineStepState.completed
+        : TimelineStepState.current;
+  }
+  return TimelineStepState.upcoming;
+}
