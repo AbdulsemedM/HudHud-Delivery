@@ -14,6 +14,7 @@ import '../../../courier/data/models/create_delivery_result.dart';
 import '../../../courier/presentation/theme/courier_theme.dart';
 import '../../../home/presentation/theme/home_colors.dart';
 import '../../data/data_provider/payment_data_provider.dart';
+import '../widgets/qr_pay_help.dart';
 import '../../data/repository/payment_repository.dart';
 import '../../model/payment_initiate_result.dart';
 import '../../model/payment_status_result.dart';
@@ -738,7 +739,8 @@ class _QrContent extends StatelessWidget {
   final String? trackingNumber;
   final List<Widget> extraChildren;
 
-  const _QrContent({
+  // Not const, because of qrBoundaryKey below.
+  _QrContent({
     required this.result,
     required this.orderId,
     this.isQPay = false,
@@ -748,6 +750,16 @@ class _QrContent extends StatelessWidget {
     this.trackingNumber,
     this.extraChildren = const [],
   });
+
+  /// Wraps the rendered QR so SaveQrButton can capture it, whichever of the
+  /// three payload shapes arrived.
+  ///
+  /// Per instance, deliberately NOT static. A GlobalKey may be attached to
+  /// only one place in the tree at a time, and during a navigation transition
+  /// the outgoing and incoming screens are both alive — a shared key would
+  /// throw "Duplicate GlobalKey detected" and take the payment screen down
+  /// mid-payment.
+  final GlobalKey qrBoundaryKey = GlobalKey();
 
   @override
   Widget build(BuildContext context) {
@@ -761,7 +773,11 @@ class _QrContent extends StatelessWidget {
           SizedBox(height: AppColors.spaceMD),
           if (isQPay) ...[
             Text(
-              'QPay QR',
+              // "All Banks" is what the rest of the system calls this rail
+              // (App\Support\PaymentMethodLabel on the server). QPay is the
+              // provider underneath; a customer has no account with them and
+              // the name only makes them wonder whether their own bank works.
+              'All Banks',
               textAlign: TextAlign.center,
               style: theme.textTheme.titleMedium?.copyWith(
                 fontWeight: FontWeight.w700,
@@ -770,7 +786,8 @@ class _QrContent extends StatelessWidget {
             ),
             SizedBox(height: AppColors.spaceSM),
             Text(
-              'Accepts CBE, Telebirr, and all Banks in Ethiopia',
+              'One code, 35+ banks and wallets — CBE, Telebirr, Awash, Dashen '
+              'and the rest',
               textAlign: TextAlign.center,
               style: theme.textTheme.bodySmall?.copyWith(
                 color: HomeColors.textMutedOf(context),
@@ -791,7 +808,22 @@ class _QrContent extends StatelessWidget {
             ),
           ),
           SizedBox(height: AppColors.spaceLG),
-          _QpayQrImage(payload: payload),
+          RepaintBoundary(
+            key: qrBoundaryKey,
+            child: _QpayQrImage(payload: payload),
+          ),
+          if (isQPay) ...[
+            SizedBox(height: AppColors.spaceMD),
+            SaveQrButton(boundaryKey: qrBoundaryKey),
+            SizedBox(height: AppColors.spaceMD),
+            HowToPaySteps(
+              background: HomeColors.surfaceElevatedOf(context),
+              border: HomeColors.borderOf(context),
+              titleColor: HomeColors.textPrimaryOf(context),
+              bodyColor: HomeColors.textSecondaryOf(context),
+              accent: AppColors.brandOrange,
+            ),
+          ],
           SizedBox(height: AppColors.spaceLG),
           if (extraChildren.isNotEmpty) ...extraChildren,
           Container(

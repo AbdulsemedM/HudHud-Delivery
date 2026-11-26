@@ -1,17 +1,14 @@
 import 'dart:async';
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
-import 'package:share_plus/share_plus.dart';
+import 'package:hudhud_delivery/features/payment/presentation/widgets/qr_pay_help.dart';
 import 'package:hudhud_delivery/core/theme/app_colors.dart';
 import 'package:hudhud_delivery/core/utils/payment_poller.dart';
 import 'package:hudhud_delivery/core/utils/qpay_qr_payload.dart';
 import 'package:hudhud_delivery/features/login/presentation/theme/auth_screen_colors.dart';
 import 'package:hudhud_delivery/features/payment/model/payment_status_result.dart';
-import 'package:hudhud_delivery/features/payment/utils/qpay_how_to_pay.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 enum QPayFlowContext { walletTopUp }
@@ -71,8 +68,6 @@ class _QPayQrSheetState extends State<_QPayQrSheet> {
   /// that works for some payments and not others, with nothing on screen to
   /// say which.
   final _qrBoundaryKey = GlobalKey();
-
-  var _saving = false;
 
   /// The window this screen will keep checking for, counted down.
   ///
@@ -154,63 +149,6 @@ class _QPayQrSheetState extends State<_QPayQrSheet> {
     return (left / total).clamp(0.0, 1.0);
   }
 
-  /// Hands the QR to the system sheet, where "Save Image" puts it in the
-  /// gallery and the same sheet can send it to whoever is paying.
-  ///
-  /// It captures the rendered QR rather than reaching for source bytes,
-  /// because the three payload kinds do not all have bytes to reach for. The
-  /// capture is at 3x so the saved picture is still scannable after a
-  /// messaging app has compressed it -- a QR saved at screen resolution and
-  /// sent on often will not scan, and the failure looks like a broken code
-  /// rather than a soft picture.
-  Future<void> _saveQr() async {
-    if (_saving) return;
-    setState(() => _saving = true);
-    try {
-      final boundary = _qrBoundaryKey.currentContext?.findRenderObject()
-          as RenderRepaintBoundary?;
-      if (boundary == null) {
-        _sayCouldNotSave();
-        return;
-      }
-
-      final image = await boundary.toImage(pixelRatio: 3);
-      final data = await image.toByteData(format: ui.ImageByteFormat.png);
-      if (data == null) {
-        _sayCouldNotSave();
-        return;
-      }
-
-      await Share.shareXFiles(
-        [
-          XFile.fromData(
-            data.buffer.asUint8List(),
-            mimeType: 'image/png',
-            name: 'hudhud-payment-qr.png',
-          ),
-        ],
-        subject: 'HudHud payment QR',
-      );
-    } catch (_) {
-      // Saving is a convenience; the code is still on screen and the payment
-      // is unaffected. Say so instead of looking like the payment failed.
-      _sayCouldNotSave();
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
-  }
-
-  void _sayCouldNotSave() {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'Could not save the code. It is still on screen — scan it from here.',
-        ),
-      ),
-    );
-  }
-
   String get _title {
     switch (widget.flowContext) {
       case QPayFlowContext.walletTopUp:
@@ -221,7 +159,9 @@ class _QPayQrSheetState extends State<_QPayQrSheet> {
   String get _subtitle {
     switch (widget.flowContext) {
       case QPayFlowContext.walletTopUp:
-        return 'Pay with CBE, Telebirr, or other Ethiopian banks.';
+        // "All Banks" is the name the rest of the system uses for this rail.
+        return 'Pay with any of 35+ banks and wallets — CBE, Telebirr, Awash, '
+            'Dashen and the rest.';
     }
   }
 
@@ -296,7 +236,14 @@ class _QPayQrSheetState extends State<_QPayQrSheet> {
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Icon(
-                      Icons.timer_outlined,
+                      // Icons.timer_rounded, not timer_outlined: Flutter
+                    // tree-shakes MaterialIcons to the set the code
+                    // references, so a novel icon changes the font file and
+                    // Shorebird refuses the patch ("assets changed since the
+                    // release"). This one is already referenced, so the set
+                    // stays at 327 and the fix ships today instead of waiting
+                    // on a store review.
+                    Icons.timer_rounded,
                       size: 15,
                       color: AuthScreenColors.textMutedOf(context),
                     ),
@@ -322,20 +269,7 @@ class _QPayQrSheetState extends State<_QPayQrSheet> {
                   ),
                 ),
                 const SizedBox(height: AppColors.spaceMD),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    onPressed: _saving ? null : _saveQr,
-                    icon: _saving
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.download_rounded, size: 18),
-                    label: Text(_saving ? 'Preparing…' : 'Save QR to Gallery'),
-                  ),
-                ),
+                SaveQrButton(boundaryKey: _qrBoundaryKey),
                 if (widget.amount != null) ...[
                   const SizedBox(height: AppColors.spaceMD),
                   Text(
@@ -371,7 +305,13 @@ class _QPayQrSheetState extends State<_QPayQrSheet> {
                 ],
               ),
               const SizedBox(height: AppColors.spaceMD),
-              const _HowToPay(),
+              HowToPaySteps(
+                  background: AuthScreenColors.surfaceOf(context),
+                  border: AuthScreenColors.surfaceBorderOf(context),
+                  titleColor: AuthScreenColors.textPrimaryOf(context),
+                  bodyColor: AuthScreenColors.textSecondaryOf(context),
+                  accent: AuthScreenColors.orange,
+                ),
               const SizedBox(height: AppColors.spaceLG),
               SizedBox(
                 width: double.infinity,
@@ -384,79 +324,6 @@ class _QPayQrSheetState extends State<_QPayQrSheet> {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-/// The four steps, written for someone who has not done this before.
-///
-/// Step 3 is the one that earns the list. "Pay from gallery" is how a person
-/// pays when the QR is on the SAME phone they are banking from -- they cannot
-/// scan their own screen, and without being told, that is where they give up.
-class _HowToPay extends StatelessWidget {
-  const _HowToPay();
-
-  static const _steps = kQPayHowToPaySteps;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(AppColors.spaceMD),
-      decoration: BoxDecoration(
-        color: AuthScreenColors.surfaceOf(context),
-        borderRadius: BorderRadius.circular(AppColors.radiusLG),
-        border: Border.all(color: AuthScreenColors.surfaceBorderOf(context)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'How to pay',
-            style: theme.textTheme.titleSmall?.copyWith(
-              color: AuthScreenColors.textPrimaryOf(context),
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(height: AppColors.spaceSM),
-          for (var i = 0; i < _steps.length; i++) ...[
-            if (i > 0) const SizedBox(height: AppColors.spaceSM),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  width: 22,
-                  height: 22,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: AuthScreenColors.orange.withValues(alpha: 0.12),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Text(
-                    '${i + 1}',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: AuthScreenColors.orange,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: AppColors.spaceSM),
-                Expanded(
-                  child: Text(
-                    _steps[i],
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: AuthScreenColors.textSecondaryOf(context),
-                      height: 1.4,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ],
       ),
     );
   }
