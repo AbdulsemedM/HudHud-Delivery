@@ -15,6 +15,16 @@ class CheckoutQuoteRequest {
   final String? couponCode;
   final int? redeemPoints;
 
+  /// The chosen payment method code.
+  ///
+  /// NOT optional detail. Waafi and eDahab add the provider's 1% as a
+  /// "Payment service charge", and the server computes it in the same
+  /// function for the quote and for order creation. Order creation always
+  /// sends the method; if the quote does not, the customer is quoted without
+  /// the 1% and charged with it -- the checkout-total mismatch all over
+  /// again, on the line most likely to read as being overcharged.
+  final String? paymentMethod;
+
   const CheckoutQuoteRequest({
     required this.vendorId,
     this.branchId,
@@ -25,6 +35,7 @@ class CheckoutQuoteRequest {
     this.serviceType = 'restaurant',
     this.couponCode,
     this.redeemPoints,
+    this.paymentMethod,
   });
 
   Map<String, dynamic> toJson() {
@@ -47,6 +58,8 @@ class CheckoutQuoteRequest {
     if (redeemPoints != null && redeemPoints! > 0) {
       body['redeem_points'] = redeemPoints;
     }
+    final method = paymentMethod?.trim();
+    if (method != null && method.isNotEmpty) body['payment_method'] = method;
     return body;
   }
 

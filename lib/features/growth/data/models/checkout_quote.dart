@@ -20,6 +20,10 @@ class CheckoutQuote {
   /// Phase 4 HudHud Set block (`set`); null when absent (older backend).
   final CheckoutQuoteSet? hudhudSet;
 
+  /// The payment provider's own cut, added on top (Waafi, eDahab).
+  /// Null when the chosen method adds nothing, which is every other method.
+  final CheckoutQuoteServiceCharge? paymentServiceCharge;
+
   const CheckoutQuote({
     required this.subtotal,
     required this.deliveryFee,
@@ -31,6 +35,7 @@ class CheckoutQuote {
     required this.currency,
     this.plus,
     this.hudhudSet,
+    this.paymentServiceCharge,
   });
 
   /// HudHud Plus made the delivery free on this quote.
@@ -80,6 +85,11 @@ class CheckoutQuote {
       hudhudSet: growthMap(json['set']) == null
           ? null
           : CheckoutQuoteSet.fromJson(growthMap(json['set'])!),
+      paymentServiceCharge: growthMap(json['payment_service_charge']) == null
+          ? null
+          : CheckoutQuoteServiceCharge.fromJson(
+              growthMap(json['payment_service_charge'])!,
+            ),
     );
   }
 
@@ -95,6 +105,32 @@ class CheckoutQuote {
     } catch (_) {
       return null;
     }
+  }
+}
+
+/// `quote.payment_service_charge`: `{label, percent, amount}`.
+///
+/// The label comes from the server rather than the app, so the name the
+/// customer reads is the same one the books use.
+class CheckoutQuoteServiceCharge {
+  final String label;
+  final double percent;
+  final double amount;
+
+  const CheckoutQuoteServiceCharge({
+    required this.label,
+    required this.percent,
+    required this.amount,
+  });
+
+  bool get isCharged => amount > 0.009;
+
+  factory CheckoutQuoteServiceCharge.fromJson(Map<String, dynamic> json) {
+    return CheckoutQuoteServiceCharge(
+      label: growthString(json['label']) ?? 'Payment service charge',
+      percent: growthDouble(json['percent']),
+      amount: growthDouble(json['amount']),
+    );
   }
 }
 

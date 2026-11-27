@@ -603,6 +603,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       deliveryLongitude: lng,
       couponCode: _growth.promoCodesEnabled ? _appliedPromoCode : null,
       redeemPoints: _requestedRedeemPoints,
+      // Order creation sends this, so the quote must too. Waafi and eDahab
+      // add the provider's 1%; quoting without it and charging with it is
+      // the checkout-total mismatch again.
+      paymentMethod: _selectedPaymentMethod?.toString(),
     );
   }
 
@@ -1823,12 +1827,22 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                                 selectedId: _selectedPaymentMethod,
                                 methods: _visiblePaymentMethods,
                                 isLoading: _loadingMethods,
-                                onSelected: (id) => setState(() {
-                                  _selectedPaymentMethod = id;
-                                  _paymentDetails = {};
-                                  _useHpp = false;
-                                  _ebirrProvider = 'kaafi';
-                                }),
+                                onSelected: (id) {
+                                  setState(() {
+                                    _selectedPaymentMethod = id;
+                                    _paymentDetails = {};
+                                    _useHpp = false;
+                                    _ebirrProvider = 'kaafi';
+                                  });
+                                  // The method is part of the price now:
+                                  // Waafi and eDahab add the provider's 1%.
+                                  // Without this the customer picks one and
+                                  // the total on screen stays stale until
+                                  // something else happens to re-quote.
+                                  // Immediate, because they are looking at
+                                  // the total they just changed.
+                                  _scheduleGrowthQuote(immediate: true);
+                                },
                               ),
                               if (_selectedPaymentMethod != null)
                                 PaymentDetailsForm(
@@ -1881,6 +1895,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                         setDeliveryIncluded:
                             growthQuote?.setDeliveryIncluded ?? false,
                         deliveryNote: _setDeliveryNote(growthQuote),
+                        paymentServiceCharge:
+                            growthQuote?.paymentServiceCharge?.amount ?? 0,
+                        paymentServiceChargeLabel:
+                            growthQuote?.paymentServiceCharge?.label,
+                        paymentServiceChargePercent:
+                            growthQuote?.paymentServiceCharge?.percent ?? 0,
                         currencyCode:
                             _deliveryFeeQuote?.currency.trim().isNotEmpty ==
                                     true

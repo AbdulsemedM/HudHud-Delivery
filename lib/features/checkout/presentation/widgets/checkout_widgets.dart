@@ -911,6 +911,15 @@ class OrderSummarySection extends StatelessWidget {
   /// Optional hint under the delivery row (e.g. HudHud Set limits).
   final String? deliveryNote;
 
+  /// The payment provider's own cut, added on top (Waafi, eDahab).
+  ///
+  /// Shown with the server's own label and the rate, because "+1%" with no
+  /// name on a total reads as being overcharged -- and a customer who
+  /// cannot account for a line does not query it, they abandon the order.
+  final double paymentServiceCharge;
+  final String? paymentServiceChargeLabel;
+  final double paymentServiceChargePercent;
+
   const OrderSummarySection({
     super.key,
     required this.subtotal,
@@ -932,12 +941,23 @@ class OrderSummarySection extends StatelessWidget {
     this.plusFreeDelivery = false,
     this.setDeliveryIncluded = false,
     this.deliveryNote,
+    this.paymentServiceCharge = 0,
+    this.paymentServiceChargeLabel,
+    this.paymentServiceChargePercent = 0,
   });
 
   bool get _deliveryFeeStruck =>
       deliveryFee != null &&
       deliveryFeeBeforeDiscounts != null &&
       deliveryFeeBeforeDiscounts! > deliveryFee! + 0.009;
+
+  /// "1" not "1.00", "1.5" not "1.50" — a rate reads as a rate.
+  String _formatPercent(double percent) {
+    if (percent == percent.roundToDouble()) {
+      return percent.toStringAsFixed(0);
+    }
+    return percent.toStringAsFixed(2).replaceFirst(RegExp(r'0+$'), '');
+  }
 
   String _formatAmount(double amount) {
     final symbol = currencySymbol?.trim();
@@ -1078,6 +1098,14 @@ class OrderSummarySection extends StatelessWidget {
             label: context.l10n.growthPointsDiscount,
             amountLabel: '−${_formatAmount(pointsDiscount)}',
             muted: true,
+          ),
+        if (paymentServiceCharge > 0.009)
+          _SummaryRow(
+            label: paymentServiceChargePercent > 0
+                ? '${paymentServiceChargeLabel ?? 'Payment service charge'}'
+                    ' (${_formatPercent(paymentServiceChargePercent)}%)'
+                : (paymentServiceChargeLabel ?? 'Payment service charge'),
+            amountLabel: _formatAmount(paymentServiceCharge),
           ),
         if (tipAmount > 0)
           _SummaryRow(
