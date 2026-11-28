@@ -256,8 +256,15 @@ class OrderModel extends Equatable {
   bool get isPaid => status == 'paid';
   bool get isAccepted => status == 'accepted';
   bool get isPreparing => status == 'preparing';
-  bool get isReadyForPickup => status == 'ready_for_pickup';
-  bool get isPickedUp => status == 'picked_up';
+  // A rider taking a ready order sets it back to "accepted" on the server;
+  // its ready time says the food is ready.
+  bool get isReadyForPickup =>
+      status == 'ready_for_pickup' || (status == 'accepted' && readyAt != null);
+  // The API's word for "picked up, on the way" is `in_transit`. Only
+  // `picked_up` was recognised, so after pickup the whole timeline went
+  // back to "Order placed" and the chip showed the raw word.
+  bool get isPickedUp =>
+      status == 'picked_up' || status == 'in_transit' || status == 'on_the_way';
   bool get isDelivered => status == 'delivered';
   bool get isCancelled => status == 'cancelled';
   
@@ -430,7 +437,12 @@ class OrderModel extends Equatable {
         return Colors.purple;
       case 'ready_for_pickup':
         return Colors.green;
+      case 'accepted':
+        return readyAt != null ? Colors.green : Colors.blue;
       case 'out_for_delivery':
+      case 'in_transit':
+      case 'picked_up':
+      case 'on_the_way':
         return Colors.teal;
       case 'delivered':
         return Colors.green;
@@ -445,13 +457,20 @@ class OrderModel extends Equatable {
     switch (status.toLowerCase()) {
       case 'pending':
         return 'Pending';
+      case 'paid':
+        return 'Paid';
       case 'confirmed':
         return 'Confirmed';
+      case 'accepted':
+        return readyAt != null ? 'Ready for Pickup' : 'Confirmed';
       case 'preparing':
         return 'Preparing';
       case 'ready_for_pickup':
         return 'Ready for Pickup';
       case 'out_for_delivery':
+      case 'in_transit':
+      case 'picked_up':
+      case 'on_the_way':
         return 'Out for Delivery';
       case 'delivered':
         return 'Delivered';
@@ -462,7 +481,7 @@ class OrderModel extends Equatable {
     }
   }
   
-  bool get isConfirmed => status == 'confirmed' || isPreparing || isReadyForPickup || isOutForDelivery || isDelivered;
+  bool get isConfirmed => status == 'confirmed' || isAccepted || isPreparing || isReadyForPickup || isOutForDelivery || isDelivered;
   
   String? get formattedEstimatedDelivery => estimatedDeliveryTime;
 
