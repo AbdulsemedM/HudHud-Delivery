@@ -109,7 +109,9 @@ class _DeliveryCodeCardState extends State<DeliveryCodeCard>
       width: double.infinity,
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: theme.colorScheme.primaryContainer,
+        // Not primaryContainer: in this theme it is the same orange as
+        // primary, which made the digits orange-on-orange and invisible.
+        color: theme.colorScheme.surface,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: theme.colorScheme.primary, width: 1.4),
       ),
