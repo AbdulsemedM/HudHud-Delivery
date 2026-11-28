@@ -55,6 +55,8 @@ import '../../data/data_provider/checkout_data_provider.dart';
 import '../../data/models/delivery_fee_quote.dart';
 import '../../data/repository/checkout_repository.dart';
 import '../../utils/nearest_branch.dart';
+import '../../data/models/branch_option.dart';
+import '../widgets/branch_picker_sheet.dart';
 import '../widgets/checkout_issue_card.dart';
 import '../widgets/checkout_widgets.dart';
 
@@ -94,6 +96,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   int? _branchId;
   String? _branchName;
+  List<BranchOption> _branchOptions = const [];
+  bool _branchFromServer = false;
+  int? _chosenBranchId;
   DeliveryFeeQuote? _deliveryFeeQuote;
   String? _quoteCacheKey;
   bool _quoteLoading = false;
@@ -596,7 +601,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     if (items.isEmpty) return null;
     return CheckoutQuoteRequest(
       vendorId: vendorId,
-      branchId: _branchId,
+      branchId: _branchFromServer ? _branchId : null,
       items: items,
       deliveryAddress: _deliveryAddress.trim(),
       deliveryLatitude: lat,
@@ -902,7 +907,49 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   /// Returns null when the store has no usable branch. Throws when the
   /// branch list could not be loaded, so a network failure is not reported
   /// as "no delivery branch".
+  Future<void> _changeBranch() async {
+    final picked = await showBranchPickerSheet(
+      context,
+      options: _branchOptions,
+      selectedId: _branchId,
+    );
+    if (picked == null || !mounted || picked.id == _branchId) return;
+    setState(() {
+      _chosenBranchId = picked.id;
+      _branchId = picked.id;
+      _branchName = picked.name;
+    });
+    await _refreshDeliveryFeeQuote(force: true);
+  }
+
   Future<int?> _resolveBranchId() async {
+    // The server's list: nearest first, open state, and the branch it would
+    // pick. The customer's own choice wins while that branch is open.
+    final storeId = _vendorId;
+    final storeLat = _deliveryLatitude;
+    final storeLng = _deliveryLongitude;
+    if (storeId != null && storeLat != null && storeLng != null) {
+      try {
+        final options = await BranchOption.fetch(
+          vendorId: storeId,
+          latitude: storeLat,
+          longitude: storeLng,
+        );
+        _branchOptions = options;
+        final picked = BranchOption.pick(options, chosenId: _chosenBranchId);
+        if (picked != null) {
+          _branchFromServer = true;
+          _branchId = picked.id;
+          _branchName = picked.name;
+          _cart.setSelectedBranchId(picked.id);
+          return picked.id;
+        }
+      } catch (_) {
+        // Older API without the list: fall back to the phone's own pick.
+      }
+    }
+    _branchFromServer = false;
+
     final cached = _branchId ?? _cart.selectedBranchId;
     if (cached != null && cached > 0) {
       _branchId = cached;
@@ -1271,8 +1318,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
     // Null for a store without branches: the server picks the pickup point
     // (nearest branch, else the store's own location) and ignores this.
-    final branchId =
-        _branchId != null && _branchId! > 0 ? _branchId : null;
+    // Only a branch the server listed is sent: the phone's own fallback pick
+    // ignores opening hours, and the server now cooks where it is told.
+    final branchId = _branchFromServer && _branchId != null && _branchId! > 0
+        ? _branchId
+        : null;
 
     final initiateDetails = buildInitiatePaymentDetails(
       paymentMethodCode: _selectedPaymentMethod!,
@@ -1743,12 +1793,23 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                       CheckoutSectionCard(
                         icon: Icons.location_on_outlined,
                         title: 'Delivery',
-                        subtitle: _branchName != null
+                        subtitle: _branchName != null && !_branchFromServer
                             ? 'From $_branchName'
                             : 'Where should we bring your order?',
-                        child: DeliveryAddressSection(
-                          currentAddress: _deliveryAddress,
-                          onChangeAddress: _onChangeAddress,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (_branchFromServer && _branchName != null)
+                              BranchPickupRow(
+                                branchName: _branchName!,
+                                options: _branchOptions,
+                                onChange: _changeBranch,
+                              ),
+                            DeliveryAddressSection(
+                              currentAddress: _deliveryAddress,
+                              onChangeAddress: _onChangeAddress,
+                            ),
+                          ],
                         ),
                       ),
                       if (_showGiftSection)

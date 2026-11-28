@@ -125,6 +125,9 @@ class CheckoutDataProvider {
     }
     if (branchId != null && branchId > 0) {
       orderData['branch_id'] = branchId;
+      // The branch the customer saw (and maybe changed) at checkout. The
+      // server cooks the order there; branch_id alone is only a hint.
+      orderData['pickup_branch_id'] = branchId;
     }
     if (notes != null && notes.trim().isNotEmpty) {
       orderData['notes'] = notes.trim();

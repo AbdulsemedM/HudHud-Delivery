@@ -52,7 +52,10 @@ class CheckoutQuoteRequest {
       'service_type': serviceType.trim().isEmpty ? 'restaurant' : serviceType,
     };
     if (vendorId > 0) body['vendor_id'] = vendorId;
-    if (branchId != null && branchId! > 0) body['branch_id'] = branchId;
+    if (branchId != null && branchId! > 0) {
+      body['branch_id'] = branchId;
+      body['pickup_branch_id'] = branchId;
+    }
     final code = couponCode?.trim();
     if (code != null && code.isNotEmpty) body['coupon_code'] = code;
     if (redeemPoints != null && redeemPoints! > 0) {
