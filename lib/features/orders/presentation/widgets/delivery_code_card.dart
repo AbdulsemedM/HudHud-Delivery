@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:hudhud_delivery/core/api/api_service.dart';
 import 'package:hudhud_delivery/core/l10n/context_l10n.dart';
+import 'package:hudhud_delivery/core/theme/app_colors.dart';
 import 'package:hudhud_delivery/features/orders/data/providers/orders_data_provider.dart';
 
 /// The 4-digit code to read out to the driver at the door.
@@ -109,24 +110,26 @@ class _DeliveryCodeCardState extends State<DeliveryCodeCard>
       width: double.infinity,
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        // Not primaryContainer: in this theme it is the same orange as
-        // primary, which made the digits orange-on-orange and invisible.
-        color: theme.colorScheme.surface,
+        // Fixed colours, not the theme's: the home theme made the card and
+        // the digits the same orange (twice, light and dark), and a customer
+        // at the door with an unreadable code is a failed delivery.
+        color: AppColors.primaryColor,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: theme.colorScheme.primary, width: 1.4),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(Icons.lock_outline, color: theme.colorScheme.primary),
+              const Icon(Icons.lock_outline, color: Colors.white),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   context.l10n.deliveryCodeTitle,
-                  style: theme.textTheme.titleMedium
-                      ?.copyWith(fontWeight: FontWeight.w700),
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                  ),
                 ),
               ),
             ],
@@ -134,7 +137,7 @@ class _DeliveryCodeCardState extends State<DeliveryCodeCard>
           const SizedBox(height: 10),
           Text(
             context.l10n.deliveryCodePrompt,
-            style: theme.textTheme.bodyMedium,
+            style: theme.textTheme.bodyMedium?.copyWith(color: Colors.white),
           ),
           const SizedBox(height: 14),
           Center(
@@ -145,7 +148,7 @@ class _DeliveryCodeCardState extends State<DeliveryCodeCard>
               style: theme.textTheme.displaySmall?.copyWith(
                 fontWeight: FontWeight.w800,
                 letterSpacing: 2,
-                color: theme.colorScheme.primary,
+                color: Colors.white,
               ),
             ),
           ),
@@ -153,7 +156,7 @@ class _DeliveryCodeCardState extends State<DeliveryCodeCard>
           Text(
             context.l10n.deliveryCodeWarning,
             style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
+              color: Colors.white.withValues(alpha: 0.85),
             ),
           ),
         ],
