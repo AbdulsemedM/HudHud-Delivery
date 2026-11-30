@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'package:hudhud_delivery/core/l10n/context_l10n.dart';
+import 'package:hudhud_delivery/features/legal/legal_document_screen.dart';
 import 'package:hudhud_delivery/features/login/presentation/screen/auth_screen_presence.dart';
 import 'package:hudhud_delivery/features/login/presentation/screen/login_screen.dart';
 import 'package:hudhud_delivery/features/login/presentation/theme/auth_screen_colors.dart';
@@ -138,7 +139,15 @@ class _AuthEntryScreenState extends State<AuthEntryScreen> {
           resumeAfterAuth: false,
         );
       },
-        footer: _PasswordLink(onPressed: () => _usePassword(context)),
+        footer: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _PasswordLink(onPressed: () => _usePassword(context)),
+            const SizedBox(height: 8),
+            const LegalConsentNotice(),
+          ],
+        ),
       ),
     );
   }

@@ -76,6 +76,11 @@
   "profileCouponsComingSoon": "القسائم غير متوفرة بعد.",
   "profileTermsOfUse": "شروط الاستخدام",
   "profilePrivacyPolicy": "سياسة الخصوصية",
+  "legalConsentPrefix": "بالمتابعة، فإنك توافق على ",
+  "legalConsentAnd": " و",
+  "legalConsentSuffix": ".",
+  "legalLoadFailed": "تعذّر تحميل هذه الصفحة. تحقق من اتصالك وحاول مرة أخرى.",
+  "legalOpenInBrowser": "فتح في المتصفح",
   "profileCopyright": "© {year} HudHud Delivery. جميع الحقوق محفوظة.",
   "@profileCopyright": {
     "placeholders": {

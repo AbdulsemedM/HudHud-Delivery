@@ -560,6 +560,36 @@ abstract class AppLocalizations {
   /// **'Privacy Policy'**
   String get profilePrivacyPolicy;
 
+  /// No description provided for @legalConsentPrefix.
+  ///
+  /// In en, this message translates to:
+  /// **'By continuing, you agree to our '**
+  String get legalConsentPrefix;
+
+  /// No description provided for @legalConsentAnd.
+  ///
+  /// In en, this message translates to:
+  /// **' and '**
+  String get legalConsentAnd;
+
+  /// No description provided for @legalConsentSuffix.
+  ///
+  /// In en, this message translates to:
+  /// **'.'**
+  String get legalConsentSuffix;
+
+  /// No description provided for @legalLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'We couldn\'t load this page. Check your connection and try again.'**
+  String get legalLoadFailed;
+
+  /// No description provided for @legalOpenInBrowser.
+  ///
+  /// In en, this message translates to:
+  /// **'Open in browser'**
+  String get legalOpenInBrowser;
+
   /// No description provided for @profileCopyright.
   ///
   /// In en, this message translates to:

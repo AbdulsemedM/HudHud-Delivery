@@ -243,6 +243,22 @@ class AppLocalizationsSo extends AppLocalizations {
   String get profilePrivacyPolicy => 'Siyaasadda Asturnaanta';
 
   @override
+  String get legalConsentPrefix => 'Markaad sii wadato, waxaad ogolaatay ';
+
+  @override
+  String get legalConsentAnd => ' iyo ';
+
+  @override
+  String get legalConsentSuffix => ' HudHud.';
+
+  @override
+  String get legalLoadFailed =>
+      'Boggan lama soo dejin karin. Hubi xiriirkaaga oo isku day mar kale.';
+
+  @override
+  String get legalOpenInBrowser => 'Ku fur browser-ka';
+
+  @override
   String profileCopyright(String year) {
     return '© $year HudHud Delivery. Xuquuqda oo dhan way dhawran yihiin.';
   }

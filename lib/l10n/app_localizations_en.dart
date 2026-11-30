@@ -241,6 +241,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String get profilePrivacyPolicy => 'Privacy Policy';
 
   @override
+  String get legalConsentPrefix => 'By continuing, you agree to our ';
+
+  @override
+  String get legalConsentAnd => ' and ';
+
+  @override
+  String get legalConsentSuffix => '.';
+
+  @override
+  String get legalLoadFailed =>
+      'We couldn\'t load this page. Check your connection and try again.';
+
+  @override
+  String get legalOpenInBrowser => 'Open in browser';
+
+  @override
   String profileCopyright(String year) {
     return '© $year HudHud Delivery. All Rights Reserved.';
   }

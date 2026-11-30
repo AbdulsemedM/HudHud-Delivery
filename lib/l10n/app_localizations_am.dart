@@ -239,6 +239,22 @@ class AppLocalizationsAm extends AppLocalizations {
   String get profilePrivacyPolicy => 'የግላዊነት ፖሊሲ';
 
   @override
+  String get legalConsentPrefix => 'በመቀጠልዎ በሁድሁድ ';
+
+  @override
+  String get legalConsentAnd => ' እና ';
+
+  @override
+  String get legalConsentSuffix => ' ተስማምተዋል።';
+
+  @override
+  String get legalLoadFailed =>
+      'ይህን ገጽ መጫን አልተቻለም። ግንኙነትዎን ያረጋግጡ እና እንደገና ይሞክሩ።';
+
+  @override
+  String get legalOpenInBrowser => 'በአሳሽ ክፈት';
+
+  @override
   String profileCopyright(String year) {
     return '© $year HudHud Delivery. መብቱ በህግ የተጠበቀ ነው።';
   }

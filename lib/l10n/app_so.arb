@@ -76,6 +76,11 @@
   "profileCouponsComingSoon": "Kuuboonnada wali lama helin.",
   "profileTermsOfUse": "Shuruudaha Isticmaalka",
   "profilePrivacyPolicy": "Siyaasadda Asturnaanta",
+  "legalConsentPrefix": "Markaad sii wadato, waxaad ogolaatay ",
+  "legalConsentAnd": " iyo ",
+  "legalConsentSuffix": " HudHud.",
+  "legalLoadFailed": "Boggan lama soo dejin karin. Hubi xiriirkaaga oo isku day mar kale.",
+  "legalOpenInBrowser": "Ku fur browser-ka",
   "profileCopyright": "© {year} HudHud Delivery. Xuquuqda oo dhan way dhawran yihiin.",
   "@profileCopyright": {
     "placeholders": {

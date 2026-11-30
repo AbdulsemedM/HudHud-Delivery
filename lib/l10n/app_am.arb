@@ -76,6 +76,11 @@
   "profileCouponsComingSoon": "ኩፖኖች ገና አይገኙም።",
   "profileTermsOfUse": "የመጠቀሚያ ውሎች",
   "profilePrivacyPolicy": "የግላዊነት ፖሊሲ",
+  "legalConsentPrefix": "በመቀጠልዎ በሁድሁድ ",
+  "legalConsentAnd": " እና ",
+  "legalConsentSuffix": " ተስማምተዋል።",
+  "legalLoadFailed": "ይህን ገጽ መጫን አልተቻለም። ግንኙነትዎን ያረጋግጡ እና እንደገና ይሞክሩ።",
+  "legalOpenInBrowser": "በአሳሽ ክፈት",
   "profileCopyright": "© {year} HudHud Delivery. መብቱ በህግ የተጠበቀ ነው።",
   "@profileCopyright": {
     "placeholders": {

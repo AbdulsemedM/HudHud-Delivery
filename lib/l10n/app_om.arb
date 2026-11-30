@@ -76,6 +76,11 @@
   "profileCouponsComingSoon": "Kuupoononni ammallee hin jiran.",
   "profileTermsOfUse": "Seera Itti Fayyadamaa",
   "profilePrivacyPolicy": "Imaammata Dhuunfaa",
+  "legalConsentPrefix": "Itti fufuun keessan ",
+  "legalConsentAnd": " fi ",
+  "legalConsentSuffix": " HudHud ni fudhattu jechuudha.",
+  "legalLoadFailed": "Fuula kana banuun hin danda'amne. Walqunnamtii keessan mirkaneessaa irra deebi'aa yaalaa.",
+  "legalOpenInBrowser": "Biraawuzarii keessatti bani",
   "profileCopyright": "© {year} HudHud Delivery. Mirgi hundi seeraan kan eegame.",
   "@profileCopyright": {
     "placeholders": {

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:hudhud_delivery/features/legal/legal_document_screen.dart';
 import 'package:hudhud_delivery/core/api/api_service.dart';
 import 'package:hudhud_delivery/features/login/bloc/login_bloc.dart';
 import 'package:hudhud_delivery/features/login/data/data_provider/login_data_provider.dart';
@@ -92,6 +93,8 @@ class _LoginScreenState extends State<LoginScreen> {
                     const LoginTitle(),
                     const SizedBox(height: 28),
                     const LoginForm(),
+                    const SizedBox(height: 20),
+                    const LegalConsentNotice(),
                     const SizedBox(height: 28),
                   ],
                 );

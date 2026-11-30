@@ -241,6 +241,22 @@ class AppLocalizationsOm extends AppLocalizations {
   String get profilePrivacyPolicy => 'Imaammata Dhuunfaa';
 
   @override
+  String get legalConsentPrefix => 'Itti fufuun keessan ';
+
+  @override
+  String get legalConsentAnd => ' fi ';
+
+  @override
+  String get legalConsentSuffix => ' HudHud ni fudhattu jechuudha.';
+
+  @override
+  String get legalLoadFailed =>
+      'Fuula kana banuun hin danda\'amne. Walqunnamtii keessan mirkaneessaa irra deebi\'aa yaalaa.';
+
+  @override
+  String get legalOpenInBrowser => 'Biraawuzarii keessatti bani';
+
+  @override
   String profileCopyright(String year) {
     return '© $year HudHud Delivery. Mirgi hundi seeraan kan eegame.';
   }

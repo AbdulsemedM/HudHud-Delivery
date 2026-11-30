@@ -55,7 +55,7 @@ import 'language_screen.dart';
 import 'notifications_screen.dart';
 import 'edit_profile_screen.dart';
 import 'personal_details_screen.dart';
-import 'terms_conditions_screen.dart';
+import 'package:hudhud_delivery/features/legal/legal_document_screen.dart';
 import 'package:hudhud_delivery/features/wishlist/presentation/screen/wishlist_screen.dart';
 // import 'package:hudhud_delivery/features/tips/presentation/screens/tips_history_screen.dart';
 
@@ -1723,20 +1723,13 @@ class _LegalFooter extends StatelessWidget {
     final linkColor = AuthScreenColors.textSecondaryOf(context);
     final muted = AuthScreenColors.textMutedOf(context);
 
-    Widget link(String label) => TextButton(
+    Widget link(String label, LegalDocumentType type) => TextButton(
           style: TextButton.styleFrom(
             foregroundColor: linkColor,
             padding: const EdgeInsets.symmetric(horizontal: 8),
             minimumSize: const Size(48, 44),
           ),
-          onPressed: () {
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (context) => const TermsConditionsScreen(),
-              ),
-            );
-          },
+          onPressed: () => LegalDocumentScreen.open(context, type),
           child: Text(
             label,
             style: TextStyle(
@@ -1752,7 +1745,7 @@ class _LegalFooter extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Flexible(child: link(l10n.profileTermsOfUse)),
+            Flexible(child: link(l10n.profileTermsOfUse, LegalDocumentType.terms)),
             Container(
               width: 4,
               height: 4,
@@ -1762,7 +1755,7 @@ class _LegalFooter extends StatelessWidget {
                 shape: BoxShape.circle,
               ),
             ),
-            Flexible(child: link(l10n.profilePrivacyPolicy)),
+            Flexible(child: link(l10n.profilePrivacyPolicy, LegalDocumentType.privacy)),
           ],
         ),
         const SizedBox(height: 4),

@@ -76,6 +76,11 @@
   "profileCouponsComingSoon": "Coupons are not available yet.",
   "profileTermsOfUse": "Terms of Use",
   "profilePrivacyPolicy": "Privacy Policy",
+  "legalConsentPrefix": "By continuing, you agree to our ",
+  "legalConsentAnd": " and ",
+  "legalConsentSuffix": ".",
+  "legalLoadFailed": "We couldn't load this page. Check your connection and try again.",
+  "legalOpenInBrowser": "Open in browser",
   "profileCopyright": "© {year} HudHud Delivery. All Rights Reserved.",
   "@profileCopyright": {
     "placeholders": {
