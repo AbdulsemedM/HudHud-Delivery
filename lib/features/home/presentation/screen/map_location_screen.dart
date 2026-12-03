@@ -9,9 +9,14 @@ import 'package:hudhud_delivery/app/services/startup_location_service.dart';
 import 'package:hudhud_delivery/app/config/google_maps_api_key_provider.dart';
 import 'package:hudhud_delivery/core/l10n/context_l10n.dart';
 import 'package:hudhud_delivery/core/widgets/centered_pin_map.dart';
+import 'package:hudhud_delivery/core/widgets/location_search_field.dart';
 import 'package:hudhud_delivery/core/widgets/out_of_area_sheet.dart';
 import 'package:hudhud_delivery/features/growth/data/growth_repository.dart';
 
+/// Picks a delivery address: type to get suggestions, choose one to move the
+/// pin there, drag the map to fine-tune, then confirm the pin.
+///
+/// Returns `{address, latitude, longitude}` to the screen that pushed it.
 class MapLocationScreen extends StatefulWidget {
   final String? currentLocation;
 
@@ -23,27 +28,40 @@ class MapLocationScreen extends StatefulWidget {
 
 class _MapLocationScreenState extends State<MapLocationScreen> {
   gmaps.GoogleMapController? _mapController;
-  final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
+
+  /// Height kept free above the map for the search field; its suggestion
+  /// list floats over the map below that.
+  static const double _searchBarHeight = 88;
 
   /// Device GPS fix only — no hardcoded city default.
   LatLng? _userPosition;
   bool _awaitingFirstLocation = true;
   String? _locationErrorMessage;
-  // ignore: unused_field
-  List<PlaceResult> _searchResults = [];
-  Set<gmaps.Marker> _markers = {};
-  bool _isSearching = false;
   bool _isLoadingCurrentLocation = false;
   bool? _hasGoogleMapsApiKey;
-  // ignore: unused_field
-  PlaceResult? _selectedPlace;
 
-  /// From map camera center (debounced); user can confirm without tapping a search marker.
+  /// A suggestion the customer chose. Once set, a late GPS fix no longer
+  /// pulls the map back to where the phone is.
+  LatLng? _pickedPoint;
+
+  /// The place under the pin: a chosen suggestion, a tapped point, or the
+  /// map center after a drag. "Use pin" confirms this one.
   PlaceResult? _centerPickPlace;
 
-  /// After programmatic [moveCamera], skip the next idle geocode from [CenteredPinMap].
-  bool _skipNextIdleGeocode = false;
+  /// Where the camera was last sent by code. The idle event that lands there
+  /// is ours, not a drag, so it must not replace the chosen suggestion's name
+  /// with a reverse-geocoded one.
+  ///
+  /// This was a bare "skip the next idle" flag, set even when no idle would
+  /// follow (no map yet, or a move to where the camera already was). The
+  /// customer's first real drag was then the one skipped, and the address
+  /// did not change until they tapped the map.
+  LatLng? _programmaticTarget;
+
+  /// True from the moment the map starts moving until the place under the
+  /// new center is known, so "Use pin" cannot confirm the old address.
+  bool _resolvingPin = false;
 
   /// True while `GET /api/coverage` is in flight, so the confirm button cannot
   /// be tapped twice into two pops of the navigator.
@@ -60,7 +78,6 @@ class _MapLocationScreenState extends State<MapLocationScreen> {
     if (cached != null) {
       _userPosition = LatLng(cached.latitude, cached.longitude);
       _awaitingFirstLocation = false;
-      _markers = _markersForSearch(_searchResults);
     }
     _loadMapsAvailability();
     _getCurrentLocation();
@@ -76,16 +93,33 @@ class _MapLocationScreenState extends State<MapLocationScreen> {
 
   @override
   void dispose() {
-    _searchController.dispose();
     _searchFocusNode.dispose();
     _mapController?.dispose();
     super.dispose();
   }
 
-  Future<void> _getCurrentLocation() async {
+  /// Moves the camera. A [quiet] move keeps the pin's current label; a loud
+  /// one lets the idle event look up the place under the new center.
+  void _moveCamera(LatLng target, double zoom,
+      {bool quiet = true, bool animate = false}) {
+    final controller = _mapController;
+    if (controller == null) return; // the map opens on its initial target
+    _programmaticTarget = quiet ? target : null;
+    final update = gmaps.CameraUpdate.newLatLngZoom(_toG(target), zoom);
+    if (animate) {
+      controller.animateCamera(update);
+    } else {
+      controller.moveCamera(update);
+    }
+  }
+
+  /// Reads GPS. [fromUserButton] recenters even after a suggestion was
+  /// chosen, and names the spot; the automatic read on open does neither
+  /// once the customer has picked somewhere.
+  Future<void> _getCurrentLocation({bool fromUserButton = false}) async {
     final hadStartupFix = _userPosition != null;
     setState(() {
-      _isLoadingCurrentLocation = !hadStartupFix;
+      _isLoadingCurrentLocation = !hadStartupFix || fromUserButton;
       _locationErrorMessage = null;
     });
 
@@ -102,20 +136,20 @@ class _MapLocationScreenState extends State<MapLocationScreen> {
           _awaitingFirstLocation = false;
           _userPosition = newPosition;
           _locationErrorMessage = null;
-          _markers = _markersForSearch(_searchResults);
+          if (fromUserButton) _pickedPoint = null;
         });
 
-        _skipNextIdleGeocode = true;
-        _mapController?.moveCamera(
-          gmaps.CameraUpdate.newLatLngZoom(_toG(newPosition), 15.0),
-        );
+        if (fromUserButton) {
+          _moveCamera(newPosition, 16.0, animate: true);
+          _namePlaceAt(newPosition);
+        } else if (_pickedPoint == null) {
+          _moveCamera(newPosition, 15.0);
+        }
       } else {
         setState(() {
           _awaitingFirstLocation = false;
-          _userPosition = null;
-          _markers = _markersForSearch(_searchResults);
           _locationErrorMessage =
-              'Location unavailable. Enable Location in Settings and allow access for this app, then try again. You can also search for a place below.';
+              'Location unavailable. Enable Location in Settings and allow access for this app, then try again. You can also search for a place above.';
         });
       }
     } catch (e) {
@@ -123,8 +157,6 @@ class _MapLocationScreenState extends State<MapLocationScreen> {
       if (mounted) {
         setState(() {
           _awaitingFirstLocation = false;
-          _userPosition = null;
-          _markers = _markersForSearch(_searchResults);
           _locationErrorMessage =
               'Could not read your position. Check Location permission in Settings, then try again.';
         });
@@ -138,144 +170,75 @@ class _MapLocationScreenState extends State<MapLocationScreen> {
     }
   }
 
-  Set<gmaps.Marker> _markersForSearch(List<PlaceResult> results) {
-    return {
-      ...results.map((place) => _createSearchMarker(place.coordinates, place)),
-    };
-  }
-
-  /// Camera target for [GoogleMap]: real user fix, or first search result — never a hardcoded city.
-  gmaps.LatLng _mapTarget() {
-    if (_userPosition != null) return _toG(_userPosition!);
-    assert(_searchResults.isNotEmpty);
-    return _toG(_searchResults.first.coordinates);
-  }
-
-  double _mapZoom() {
-    if (_userPosition != null) return 15.0;
-    assert(_searchResults.isNotEmpty);
-    return 12.0;
-  }
-
-  gmaps.Marker _createSearchMarker(LatLng position, PlaceResult place) {
-    return gmaps.Marker(
-      markerId: gmaps.MarkerId(place.shortAddress),
-      position: _toG(position),
-      icon: gmaps.BitmapDescriptor.defaultMarkerWithHue(gmaps.BitmapDescriptor.hueRed),
-      infoWindow: gmaps.InfoWindow(title: place.shortAddress),
-      onTap: () => _selectPlace(place),
-    );
-  }
-
-  Future<void> _searchPlaces(String query) async {
-    if (_hasGoogleMapsApiKey == false) return;
-    if (query.trim().isEmpty) {
-      setState(() {
-        _searchResults = [];
-        _markers = _markersForSearch(_searchResults);
-      });
-      return;
-    }
-
+  /// A suggestion was chosen: put the pin on it and name it, so the customer
+  /// sees the address at once and can drag to the exact door.
+  void _onSuggestionSelected(PlaceResult place) {
+    final point = place.coordinates;
     setState(() {
-      _isSearching = true;
+      _pickedPoint = point;
+      _centerPickPlace = place;
+      _resolvingPin = false;
     });
+    _moveCamera(point, 17.0, animate: true);
+  }
 
+  /// Bumped per pin lookup; only the newest reply may name the pin, so a slow
+  /// answer for an earlier drag cannot overwrite the latest spot.
+  int _lookupSeq = 0;
+  bool _lookupInFlight = false;
+
+  /// Names the place at [point] for the pin's label. Null when the lookup
+  /// failed or a newer one replaced it.
+  Future<PlaceResult?> _namePlaceAt(LatLng point) async {
+    final seq = ++_lookupSeq;
+    setState(() {
+      _resolvingPin = true;
+      _lookupInFlight = true;
+    });
+    PlaceResult? best;
     try {
-      final results = await GooglePlacesService.searchPlaces(query);
-      if (mounted) {
-        setState(() {
-          _searchResults = results;
-          _markers = _markersForSearch(results);
-        });
-
-        if (results.isNotEmpty) {
-          final points = <LatLng>[
-            if (_userPosition != null) _userPosition!,
-            ...results.map((r) => r.coordinates),
-          ];
-          final bounds = _calculateBounds(points);
-          _skipNextIdleGeocode = true;
-          _mapController?.moveCamera(
-            gmaps.CameraUpdate.newLatLngBounds(bounds, 50),
-          );
-        }
-      }
-    } catch (e) {
-      debugPrint('Error searching places: $e');
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isSearching = false;
-        });
-      }
+      best = await GooglePlacesService.placeAtPoint(
+        point.latitude,
+        point.longitude,
+      );
+    } catch (_) {
+      best = null;
     }
-  }
-
-  gmaps.LatLngBounds _calculateBounds(List<LatLng> points) {
-    double minLat = points.first.latitude;
-    double maxLat = points.first.latitude;
-    double minLng = points.first.longitude;
-    double maxLng = points.first.longitude;
-
-    for (final point in points) {
-      minLat = minLat < point.latitude ? minLat : point.latitude;
-      maxLat = maxLat > point.latitude ? maxLat : point.latitude;
-      minLng = minLng < point.longitude ? minLng : point.longitude;
-      maxLng = maxLng > point.longitude ? maxLng : point.longitude;
-    }
-
-    return gmaps.LatLngBounds(
-      southwest: gmaps.LatLng(minLat, minLng),
-      northeast: gmaps.LatLng(maxLat, maxLng),
-    );
-  }
-
-  void _selectPlace(PlaceResult place) {
+    if (!mounted || seq != _lookupSeq) return null;
     setState(() {
-      _selectedPlace = place;
+      // Unnamed means unconfirmable: keeping the old place would send its
+      // coordinates, not the pin's.
+      _centerPickPlace = best;
+      _resolvingPin = false;
+      _lookupInFlight = false;
     });
+    return best;
+  }
 
-    _skipNextIdleGeocode = true;
-    _mapController?.moveCamera(
-      gmaps.CameraUpdate.newLatLngZoom(_toG(place.coordinates), 16.0),
-    );
-
-    _showPlaceDetails(place);
+  void _onCameraMoveStarted() {
+    if (!_resolvingPin) setState(() => _resolvingPin = true);
   }
 
   Future<void> _onMapCenterChanged(gmaps.LatLng g) async {
-    if (_skipNextIdleGeocode) {
-      _skipNextIdleGeocode = false;
+    final target = _programmaticTarget;
+    _programmaticTarget = null;
+    final center = LatLng(g.latitude, g.longitude);
+    if (target != null &&
+        const Distance().as(LengthUnit.Meter, target, center) < 5) {
+      // The camera landed where code sent it: keep the chosen place's name.
+      if (mounted && !_lookupInFlight) setState(() => _resolvingPin = false);
       return;
     }
-    try {
-      final best = await GooglePlacesService.placeAtPoint(
-        g.latitude,
-        g.longitude,
-      );
-      if (!mounted || best == null) return;
-      setState(() => _centerPickPlace = best);
-    } catch (_) {
-      // Non-fatal: user can still pick from search markers.
-    }
+    await _namePlaceAt(center);
   }
 
   Future<void> _onMapTap(gmaps.LatLng g) async {
     _searchFocusNode.unfocus();
-    _skipNextIdleGeocode = true;
-    await _mapController?.animateCamera(
-      gmaps.CameraUpdate.newLatLngZoom(g, 16.0),
-    );
-    try {
-      final best = await GooglePlacesService.placeAtPoint(
-        g.latitude,
-        g.longitude,
-      );
-      if (!mounted || best == null) return;
-      setState(() => _centerPickPlace = best);
-      _showPlaceDetails(best);
-    } catch (_) {}
+    final point = LatLng(g.latitude, g.longitude);
+    _moveCamera(point, 16.0, animate: true);
+    final best = await _namePlaceAt(point);
+    if (!mounted || best == null) return;
+    _showPlaceDetails(best);
   }
 
   void _showPlaceDetails(PlaceResult place) {
@@ -369,7 +332,7 @@ class _MapLocationScreenState extends State<MapLocationScreen> {
                   child: ElevatedButton(
                     onPressed: _checkingCoverage
                         ? null
-                        : () => _confirmLocation(place),
+                        : () => _confirmLocation(place, fromSheet: true),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: Colors.orange,
                       padding: const EdgeInsets.symmetric(vertical: 12),
@@ -392,7 +355,14 @@ class _MapLocationScreenState extends State<MapLocationScreen> {
     );
   }
 
-  Future<void> _confirmLocation(PlaceResult place) async {
+  /// Returns [place] to the caller once the server agrees we deliver there.
+  ///
+  /// [fromSheet] says the place-details sheet is open and must be closed
+  /// first. "Use pin" has no sheet: it used to pop twice anyway, so the first
+  /// pop closed this screen with no result (the address never changed) and
+  /// the second closed the checkout behind it.
+  Future<void> _confirmLocation(PlaceResult place,
+      {bool fromSheet = false}) async {
     if (_checkingCoverage) return;
 
     final lat = place.coordinates.latitude;
@@ -430,7 +400,7 @@ class _MapLocationScreenState extends State<MapLocationScreen> {
     }
 
     if (!mounted) return;
-    Navigator.pop(context);
+    if (fromSheet) Navigator.pop(context);
     Navigator.pop(context, {
       'address': place.shortAddress,
       'latitude': lat,
@@ -465,72 +435,32 @@ class _MapLocationScreenState extends State<MapLocationScreen> {
           else
             IconButton(
               icon: const Icon(Icons.my_location),
-              onPressed: _getCurrentLocation,
+              onPressed: () => _getCurrentLocation(fromUserButton: true),
               tooltip: 'Refresh current location',
             ),
         ],
       ),
-      body: Column(
+      body: Stack(
         children: [
-          Container(
-            padding: const EdgeInsets.all(16),
-            color: colorScheme.surface,
-            child: TextField(
-              controller: _searchController,
-              focusNode: _searchFocusNode,
-              decoration: InputDecoration(
-                hintText: 'Search for places...',
-                prefixIcon: Icon(
-                  Icons.search,
-                  color: colorScheme.onSurface.withValues(alpha: 0.65),
-                ),
-                suffixIcon: _isSearching
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: Padding(
-                          padding: EdgeInsets.all(12.0),
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                      )
-                    : _searchController.text.isNotEmpty
-                        ? IconButton(
-                            icon: Icon(
-                              Icons.clear,
-                              color: colorScheme.onSurface.withValues(alpha: 0.65),
-                            ),
-                            onPressed: () {
-                              _searchController.clear();
-                              _searchPlaces('');
-                              _searchFocusNode.unfocus();
-                            },
-                          )
-                        : null,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide(
-                    color: colorScheme.outline.withValues(alpha: 0.35),
-                  ),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: Colors.orange),
-                ),
-                filled: true,
-                fillColor: colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
-              ),
-              onChanged: (value) {
-                Future.delayed(const Duration(milliseconds: 500), () {
-                  if (_searchController.text == value) {
-                    _searchPlaces(value);
-                  }
-                });
-              },
-              onSubmitted: _searchPlaces,
-            ),
-          ),
-          Expanded(
+          Positioned.fill(
+            top: _searchBarHeight,
             child: _buildMapBody(colorScheme),
+          ),
+          // Last, so its suggestion list floats over the map.
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: Container(
+              color: colorScheme.surface,
+              padding: const EdgeInsets.all(16),
+              child: LocationSearchField(
+                key: const ValueKey('map_location_search'),
+                focusNode: _searchFocusNode,
+                hintText: 'Search for places...',
+                onLocationSelected: _onSuggestionSelected,
+              ),
+            ),
           ),
         ],
       ),
@@ -555,7 +485,7 @@ class _MapLocationScreenState extends State<MapLocationScreen> {
       );
     }
 
-    if (_awaitingFirstLocation) {
+    if (_awaitingFirstLocation && _pickedPoint == null) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -575,8 +505,10 @@ class _MapLocationScreenState extends State<MapLocationScreen> {
       );
     }
 
-    final canShowMap = _hasUserFix || _searchResults.isNotEmpty;
-    if (!canShowMap) {
+    // Opens on the chosen suggestion, else the phone's position — never a
+    // hardcoded city.
+    final target = _pickedPoint ?? _userPosition;
+    if (target == null) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -597,7 +529,7 @@ class _MapLocationScreenState extends State<MapLocationScreen> {
               ),
               const SizedBox(height: 20),
               FilledButton.icon(
-                onPressed: _getCurrentLocation,
+                onPressed: () => _getCurrentLocation(fromUserButton: true),
                 icon: const Icon(Icons.refresh),
                 label: Text(context.l10n.actionTryAgain),
               ),
@@ -607,38 +539,30 @@ class _MapLocationScreenState extends State<MapLocationScreen> {
       );
     }
 
-    final target = _mapTarget();
-    final zoom = _mapZoom();
+    final place = _centerPickPlace;
+    final canConfirm = place != null && !_resolvingPin && !_checkingCoverage;
 
+    // No key that changes with state: a rebuilt map reopens on its initial
+    // target. It was keyed on the search-result count, so every search
+    // snapped the map back to the phone's GPS.
     return Stack(
       fit: StackFit.expand,
       children: [
         CenteredPinMap(
-          key: ValueKey<String>(
-            '${_userPosition?.latitude},${_userPosition?.longitude},${_searchResults.length}',
-          ),
           initialCameraPosition: gmaps.CameraPosition(
-            target: target,
-            zoom: zoom,
+            target: _toG(target),
+            zoom: _pickedPoint != null ? 17.0 : 15.0,
           ),
-          markers: _markers,
           myLocationEnabled: _hasUserFix,
           myLocationButtonEnabled: false,
           zoomControlsEnabled: false,
           idleDebounce: const Duration(milliseconds: 400),
+          onCameraMoveStarted: _onCameraMoveStarted,
           onCenterLatLngChanged: _onMapCenterChanged,
-          onMapCreated: (controller) {
-            _mapController = controller;
-            if (_userPosition != null) {
-              _skipNextIdleGeocode = true;
-              controller.moveCamera(
-                gmaps.CameraUpdate.newLatLngZoom(_toG(_userPosition!), 15.0),
-              );
-            }
-          },
+          onMapCreated: (controller) => _mapController = controller,
           onTap: _onMapTap,
         ),
-        if (_centerPickPlace != null)
+        if (place != null || _resolvingPin)
           Positioned(
             left: 16,
             right: 16,
@@ -648,24 +572,29 @@ class _MapLocationScreenState extends State<MapLocationScreen> {
               borderRadius: BorderRadius.circular(12),
               color: colorScheme.surfaceContainerHigh,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
                 child: Row(
                   children: [
+                    Icon(Icons.location_on, color: colorScheme.primary),
+                    const SizedBox(width: 8),
                     Expanded(
-                      child: Text(
-                        _centerPickPlace!.shortAddress,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: colorScheme.onSurface,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
+                      child: _resolvingPin
+                          ? const LinearProgressIndicator(minHeight: 2)
+                          : Text(
+                              place!.shortAddress,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: colorScheme.onSurface,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
                     ),
-                    TextButton(
-                      onPressed: _checkingCoverage
-                          ? null
-                          : () => _confirmLocation(_centerPickPlace!),
+                    const SizedBox(width: 8),
+                    FilledButton(
+                      key: const ValueKey('map_location_use_pin'),
+                      onPressed:
+                          canConfirm ? () => _confirmLocation(place) : null,
                       child: _checkingCoverage
                           ? const SizedBox(
                               width: 16,
