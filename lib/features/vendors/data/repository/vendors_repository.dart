@@ -64,9 +64,15 @@ class VendorsRepository {
   /// home screen that fails to build because a decoration could not load is
   /// a worse outcome than a home screen with no chips. An empty list is a
   /// valid, correct answer the UI already knows how to draw.
-  Future<List<VendorSectorOption>> getSectorOptions() async {
+  ///
+  /// [withProducts]: only types whose shops sell something (see the provider).
+  Future<List<VendorSectorOption>> getSectorOptions({
+    bool withProducts = false,
+  }) async {
     try {
-      final response = await vendorsDataProvider.getVendorSectors();
+      final response = await vendorsDataProvider.getVendorSectors(
+        withProducts: withProducts,
+      );
       if (response['statusCode'] != 200) return const [];
       return VendorSectorOption.listFromResponse(response['data']);
     } catch (_) {

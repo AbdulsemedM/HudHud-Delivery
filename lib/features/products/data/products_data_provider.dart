@@ -35,6 +35,7 @@ class ProductsDataProvider {
     String? period,
     int? vendorId,
     int? categoryId,
+    String? sector,
     bool excludeOutOfStock = true,
     double? latitude,
     double? longitude,
@@ -45,6 +46,8 @@ class ProductsDataProvider {
         if (period != null && period.isNotEmpty) 'period': period,
         if (vendorId != null) 'vendor_id': vendorId,
         if (categoryId != null) 'category_id': categoryId,
+        // Vendor type key: only that type's shops' products.
+        if (sector != null && sector.isNotEmpty) 'sector': sector,
         'exclude_out_of_stock': excludeOutOfStock ? 1 : 0,
         // Where the customer is: the API returns each shop's delivery fee
         // calculated from here (vendor_shop.delivery_fee).

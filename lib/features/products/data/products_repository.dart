@@ -50,6 +50,7 @@ class ProductsRepository {
     String period = 'month',
     int? vendorId,
     int? categoryId,
+    String? sector,
     double? latitude,
     double? longitude,
   }) async {
@@ -57,6 +58,7 @@ class ProductsRepository {
       period: period,
       vendorId: vendorId,
       categoryId: categoryId,
+      sector: sector,
       latitude: latitude,
       longitude: longitude,
     );

@@ -20,7 +20,7 @@ class _StubProvider extends VendorsDataProvider {
   final Map<String, dynamic> response;
 
   @override
-  Future<Map<String, dynamic>> getVendorSectors() async => response;
+  Future<Map<String, dynamic>> getVendorSectors({bool withProducts = false}) async => response;
 }
 
 VendorsRepository _repo(Map<String, dynamic> response) =>

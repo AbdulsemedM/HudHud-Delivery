@@ -7,7 +7,10 @@ class FetchCategoriesTreeEvent extends CategoriesEvent {}
 
 class FetchCategoriesListEvent extends CategoriesEvent {
   final int page;
-  FetchCategoriesListEvent({this.page = 1});
+
+  /// Vendor type key (restaurant, pharmacy, ...); null for every type.
+  final String? sector;
+  FetchCategoriesListEvent({this.page = 1, this.sector});
 }
 
 class FetchCategoriesProductsEvent extends CategoriesEvent {

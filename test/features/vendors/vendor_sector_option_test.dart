@@ -14,7 +14,7 @@ class _StubProvider extends VendorsDataProvider {
   final Object? body;
 
   @override
-  Future<Map<String, dynamic>> getVendorSectors() async =>
+  Future<Map<String, dynamic>> getVendorSectors({bool withProducts = false}) async =>
       {'statusCode': 200, 'data': body, 'errorMessage': null};
 }
 

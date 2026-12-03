@@ -7,11 +7,20 @@ class CategoriesDataProvider {
   CategoriesDataProvider({required this.apiService});
 
   /// GET /api/categories?page=1 - returns paginated list of categories.
-  Future<Map<String, dynamic>> getCategories({int page = 1}) async {
+  ///
+  /// [sector] is a vendor type key (restaurant, pharmacy, ...): only
+  /// categories holding a product that type's shops sell. Null means all.
+  Future<Map<String, dynamic>> getCategories({
+    int page = 1,
+    String? sector,
+  }) async {
     try {
       final response = await apiService.get(
         '${ApiConstants.baseUrl}${ApiConstants.categories}',
-        queryParameters: {'page': page},
+        queryParameters: {
+          'page': page,
+          if (sector != null && sector.isNotEmpty) 'sector': sector,
+        },
       );
       return {
         'statusCode': response.statusCode,

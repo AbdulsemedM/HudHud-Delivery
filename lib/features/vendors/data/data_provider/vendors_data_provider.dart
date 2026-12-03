@@ -70,10 +70,18 @@ class VendorsDataProvider {
   /// The server answers with only the sectors it can actually fill, counted
   /// against the same query that backs the list itself, so a chip and its
   /// result cannot disagree.
-  Future<Map<String, dynamic>> getVendorSectors() async {
+  ///
+  /// [withProducts] counts only shops with something a customer can buy, for
+  /// the home screen's type pills: a pill filters categories and products
+  /// too, so a type whose shops list nothing would open onto empty sections.
+  /// An API from before the flag ignores it and counts shops, as it did.
+  Future<Map<String, dynamic>> getVendorSectors({
+    bool withProducts = false,
+  }) async {
     try {
       final response = await apiService.get(
         '${ApiConstants.baseUrl}${ApiConstants.publicVendors}/sectors',
+        queryParameters: withProducts ? {'with_products': 1} : null,
       );
       return {
         'statusCode': response.statusCode,

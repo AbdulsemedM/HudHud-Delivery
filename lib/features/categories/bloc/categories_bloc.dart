@@ -14,6 +14,9 @@ class CategoriesBloc extends Bloc<CategoriesEvent, CategoriesState> {
   final CategoriesRepository categoriesRepository;
   final ProductsRepository productsRepository;
 
+  /// Bumped per [FetchCategoriesListEvent]; see its handler.
+  int _listRequest = 0;
+
   CategoriesBloc(this.categoriesRepository, this.productsRepository)
       : super(CategoriesInitial()) {
     on<FetchCategoriesTreeEvent>((event, emit) async {
@@ -26,12 +29,20 @@ class CategoriesBloc extends Bloc<CategoriesEvent, CategoriesState> {
       }
     });
     on<FetchCategoriesListEvent>((event, emit) async {
+      // Events run concurrently, so a customer flicking between type pills
+      // has several lists in flight. Only the newest may land: a slow reply
+      // for "All" must not replace the Pharmacy categories just shown.
+      final request = ++_listRequest;
       emit(FetchCategoriesListLoading());
       try {
-        final result =
-            await categoriesRepository.getCategories(page: event.page);
+        final result = await categoriesRepository.getCategories(
+          page: event.page,
+          sector: event.sector,
+        );
+        if (request != _listRequest) return;
         emit(FetchCategoriesListSuccess(result));
       } catch (e) {
+        if (request != _listRequest) return;
         emit(FetchCategoriesListFailure(e.toString()));
       }
     });

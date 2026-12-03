@@ -25,9 +25,16 @@ class CategoriesRepository {
 
   /// Fetches paginated categories list from /api/categories?page=.
   /// Returns list of categories; pagination info in [CategoriesListResult].
-  Future<CategoriesListResult> getCategories({int page = 1}) async {
+  /// [sector] narrows to one vendor type's categories (see the provider).
+  Future<CategoriesListResult> getCategories({
+    int page = 1,
+    String? sector,
+  }) async {
     try {
-      final response = await categoriesDataProvider.getCategories(page: page);
+      final response = await categoriesDataProvider.getCategories(
+        page: page,
+        sector: sector,
+      );
       if (response['statusCode'] == 200) {
         final data = response['data'];
         if (data == null) {

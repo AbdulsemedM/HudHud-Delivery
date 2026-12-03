@@ -28,6 +28,7 @@ import 'package:hudhud_delivery/features/orders/data/models/vendor_model.dart';
 import 'package:hudhud_delivery/features/products/data/products_data_provider.dart';
 import 'package:hudhud_delivery/features/products/data/products_repository.dart';
 import 'package:hudhud_delivery/features/products/model/popular_product_model.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:hudhud_delivery/features/products/presentation/screens/product_search_results_screen.dart';
 import 'package:hudhud_delivery/features/vendors/data/models/vendor_sector_option.dart';
 import 'package:hudhud_delivery/features/vendors/data/data_provider/vendors_data_provider.dart';
@@ -54,11 +55,10 @@ class AllCategoriesScreen extends StatelessWidget {
 
   final bool embedded;
 
-  /// Open already narrowed to one vendor sector, e.g. 'pharmacy'.
+  /// Open already narrowed to one vendor type (sector), e.g. 'pharmacy'.
   ///
-  /// Set by the Pharmacy and Spare parts tabs on Home, which are this same
-  /// screen pointed at one sector rather than screens of their own. Null
-  /// keeps the old behaviour: every sector, with the chip row on top.
+  /// Null on Home, where the type pills at the top choose it and the choice
+  /// is remembered between launches.
   final String? initialSector;
 
   /// Phase 6 gifting: list stores near these coordinates (the recipient's
@@ -82,7 +82,7 @@ class AllCategoriesScreen extends StatelessWidget {
     );
     return BlocProvider(
       create: (context) => CategoriesBloc(repository, productsRepository)
-        ..add(FetchCategoriesListEvent()),
+        ..add(FetchCategoriesListEvent(sector: initialSector)),
       child: _AllCategoriesBody(
         embedded: embedded,
         discoveryLatitude: discoveryLatitude,
@@ -120,20 +120,34 @@ class _AllCategoriesBodyState extends State<_AllCategoriesBody> {
   bool _vendorsLoading = true;
   String? _vendorsError;
 
-  /// Which vendor sector "Browse by store" is narrowed to; null = all of them.
+  /// The vendor type (sector) the page is narrowed to; null = all of them.
   ///
-  /// The platform has had eight sectors for a while - each with its own
-  /// catalogue fields, licence gate and tested order lifecycle - and this app
-  /// had no way to ask for one, so a pharmacy or an auto-parts shop could only
-  /// be found mixed into the general store list, by name or by luck. The
-  /// sector was in the /api/public/vendors payload the whole time
-  /// (vendors.business_type) and nothing used it.
+  /// One pill at the top drives the whole page: categories, stores and Most
+  /// Popular. Before, the pills sat above the store row and narrowed only
+  /// that, while the categories and popular products above and below it
+  /// stayed a mix of every type - restaurants' burgers next to pharmacies'
+  /// painkillers.
   String? _sector;
 
-  /// Sector keys the server says have a shop in them. Starts empty, which
-  /// draws no chips — the honest state before the answer arrives, and the
-  /// one it stays in if the request fails.
+  /// Types the server says have a shop selling something. Starts empty,
+  /// which draws no pills — the honest state before the answer arrives, and
+  /// the one it stays in if the request fails.
   List<VendorSectorOption> _availableSectors = const [];
+
+  /// Where Home remembers the customer's pill between launches.
+  static const _sectorPrefKey = 'home_vendor_type';
+
+  /// Only Home's own feed remembers its pill; a screen opened on one type
+  /// (or for a gift recipient's city) must not overwrite it.
+  bool get _remembersSector =>
+      widget.embedded &&
+      widget.initialSector == null &&
+      widget.discoveryLatitude == null;
+
+  /// Bumped per request; a reply for an older pill is dropped, so flicking
+  /// from Pharmacy to Restaurants cannot end on Pharmacy's stores.
+  int _vendorsRequest = 0;
+  int _popularRequest = 0;
 
   List<PopularProductModel> _popularProducts = [];
   bool _popularLoading = true;
@@ -222,6 +236,9 @@ class _AllCategoriesBodyState extends State<_AllCategoriesBody> {
   /// Slivers placed above categories; empty (no layout change) when off.
   List<Widget> _growthSlivers() {
     if (!widget.embedded) return const [];
+    // Banners, sets and "Order again" span every type; under one type's pill
+    // they would be the very mix the pill is there to remove.
+    if (_sector != null) return const [];
     final controller = growthControllerOf(context, listen: false);
     final feedOn = controller?.homeFeedEnabled ?? false;
     final reorderOn = controller?.reorderEnabled ?? false;
@@ -286,25 +303,72 @@ class _AllCategoriesBodyState extends State<_AllCategoriesBody> {
       productsDataProvider:
           ProductsDataProvider(apiService: ApiService.instance),
     );
-    _loadVendors();
     _loadSectors();
+    if (_remembersSector) {
+      _restoreSectorThenLoad();
+    } else {
+      _loadVendors();
+      _loadPopularProducts();
+    }
+  }
+
+  /// Reopens Home on the pill the customer last chose, before the first
+  /// stores and popular products load, so they are not fetched twice.
+  Future<void> _restoreSectorThenLoad() async {
+    String? saved;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      saved = prefs.getString(_sectorPrefKey);
+    } catch (_) {
+      saved = null;
+    }
+    if (!mounted) return;
+    if (saved != null && saved.isNotEmpty) {
+      setState(() => _sector = saved);
+      // The bloc's first request went out for every type; this one wins.
+      context.read<CategoriesBloc>().add(FetchCategoriesListEvent(sector: saved));
+    }
+    _loadVendors();
     _loadPopularProducts();
   }
 
-  /// Which sector chips are worth showing at all.
+  Future<void> _rememberSector(String? key) async {
+    if (!_remembersSector) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (key == null) {
+        await prefs.remove(_sectorPrefKey);
+      } else {
+        await prefs.setString(_sectorPrefKey, key);
+      }
+    } catch (_) {
+      // Not remembering a pill is harmless; Home opens on All.
+    }
+  }
+
+  /// Which type pills are worth showing at all: types whose shops sell
+  /// something, so no pill opens onto empty sections.
   ///
   /// Deliberately NOT awaited with the vendor list: the stores should
   /// appear as soon as they load, whether or not this has answered. The
-  /// chips arriving a moment later is fine; the list waiting on them is not.
+  /// pills arriving a moment later is fine; the list waiting on them is not.
   Future<void> _loadSectors() async {
-    final sectors = await _vendorsRepository.getSectorOptions();
+    final sectors = await _vendorsRepository.getSectorOptions(withProducts: true);
     if (!mounted) return;
     setState(() => _availableSectors = sectors);
+    // A remembered pill whose type has since emptied (or a list that could
+    // not load) would leave the page filtered with no pill to undo it.
+    final current = _sector;
+    if (current != null && !sectors.any((s) => s.key == current)) {
+      _onSectorSelected(null);
+    }
   }
 
   Future<void> _onPullToRefresh() async {
     if (!mounted) return;
-    context.read<CategoriesBloc>().add(FetchCategoriesListEvent());
+    context
+        .read<CategoriesBloc>()
+        .add(FetchCategoriesListEvent(sector: _sector));
     await Future.wait([
       _loadVendors(),
       _loadSectors(),
@@ -315,15 +379,18 @@ class _AllCategoriesBodyState extends State<_AllCategoriesBody> {
     ]);
   }
 
-  /// Narrow "Browse by store" to one sector, or clear it with All.
-  ///
-  /// Lives here because this state owns the vendors request; _CategoriesGrid
-  /// is handed the value and this callback, the same way it is handed the
-  /// vendor list itself.
+  /// Narrow the whole page to one vendor type, or clear it with All:
+  /// categories, stores and Most Popular reload together.
   void _onSectorSelected(String? key) {
     if (key == _sector) return;
-    setState(() => _sector = key);
+    setState(() {
+      _sector = key;
+      _showAllCategories = false;
+    });
+    _rememberSector(key);
+    context.read<CategoriesBloc>().add(FetchCategoriesListEvent(sector: key));
     _loadVendors();
+    _loadPopularProducts();
   }
 
   /// Where the customer is browsing from: the address picked on the home
@@ -342,6 +409,8 @@ class _AllCategoriesBodyState extends State<_AllCategoriesBody> {
 
   Future<void> _loadVendors() async {
     if (!mounted) return;
+    final request = ++_vendorsRequest;
+    final sector = _sector;
     setState(() {
       _vendorsLoading = true;
       _vendorsError = null;
@@ -352,15 +421,15 @@ class _AllCategoriesBodyState extends State<_AllCategoriesBody> {
         page: 1,
         latitude: latitude,
         longitude: longitude,
-        sector: _sector,
+        sector: sector,
       );
-      if (!mounted) return;
+      if (!mounted || request != _vendorsRequest) return;
       setState(() {
         _vendors = list;
         _vendorsLoading = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || request != _vendorsRequest) return;
       setState(() {
         _vendorsError = e.toString();
         _vendorsLoading = false;
@@ -370,14 +439,17 @@ class _AllCategoriesBodyState extends State<_AllCategoriesBody> {
 
   Future<void> _loadPopularProducts() async {
     if (!mounted) return;
+    final request = ++_popularRequest;
+    final sector = _sector;
     setState(() => _popularLoading = true);
     try {
       final (latitude, longitude) = await _discoveryPoint();
       final list = await _productsRepository.getPopularProducts(
+        sector: sector,
         latitude: latitude,
         longitude: longitude,
       );
-      if (!mounted) return;
+      if (!mounted || request != _popularRequest) return;
       if (kDebugMode) {
         debugPrint('Popular products loaded: ${list.length}');
       }
@@ -389,7 +461,7 @@ class _AllCategoriesBodyState extends State<_AllCategoriesBody> {
       if (kDebugMode) {
         debugPrint('Popular products failed: $e\n$st');
       }
-      if (!mounted) return;
+      if (!mounted || request != _popularRequest) return;
       setState(() {
         _popularProducts = [];
         _popularLoading = false;
@@ -404,6 +476,44 @@ class _AllCategoriesBodyState extends State<_AllCategoriesBody> {
     final searchHint =
         embedded ? context.l10n.homeSearchHint : 'Search products everywhere';
 
+    // Every section below follows the pill. The grid is drawn whenever ANY
+    // of them has something; a pill whose type has stores but no categories
+    // or popular products yet still shows its stores.
+    bool hasOtherContent() =>
+        _popularLoading ||
+        _popularProducts.isNotEmpty ||
+        _vendorsLoading ||
+        _vendors.isNotEmpty;
+
+    Widget grid({
+      required List<CategoryTreeModel> categories,
+      required bool showAll,
+      String? categoriesError,
+    }) {
+      return _CategoriesGrid(
+        categories: categories,
+        showAll: showAll,
+        vendors: _vendors,
+        vendorsLoading: _vendorsLoading,
+        vendorsError: _vendorsError,
+        selectedSector: _sector,
+        popularProducts: _popularProducts,
+        popularLoading: _popularLoading,
+        onCategoryTap: (category) => _onCategoryTap(context, category),
+        onShowMore: () => setState(() => _showAllCategories = true),
+        usePullToRefresh: true,
+        onPullToRefresh: _onPullToRefresh,
+        embedded: embedded,
+        leadingSlivers: growthSlivers,
+        categoriesError: categoriesError,
+        onCategoriesRetry: categoriesError == null
+            ? null
+            : () => context
+                .read<CategoriesBloc>()
+                .add(FetchCategoriesListEvent(sector: _sector)),
+      );
+    }
+
     final gridBody = BlocBuilder<CategoriesBloc, CategoriesState>(
       buildWhen: (prev, curr) =>
           curr is FetchCategoriesListLoading ||
@@ -414,88 +524,35 @@ class _AllCategoriesBodyState extends State<_AllCategoriesBody> {
           return const _LoadingState();
         }
         if (state is FetchCategoriesListFailure) {
-          // Still show popular products when categories fail — don't hide the section.
-          if (_popularLoading || _popularProducts.isNotEmpty) {
-            return _CategoriesGrid(
+          // Still show stores and popular products when categories fail.
+          if (hasOtherContent()) {
+            return grid(
               categories: const [],
               showAll: true,
-              vendors: _vendors,
-              vendorsLoading: _vendorsLoading,
-              vendorsError: _vendorsError,
-              selectedSector: _sector,
-              onSectorSelected: _onSectorSelected,
-              availableSectors: _availableSectors,
-              popularProducts: _popularProducts,
-              popularLoading: _popularLoading,
-              onCategoryTap: (category) => _onCategoryTap(context, category),
-              onShowMore: () => setState(() => _showAllCategories = true),
-              usePullToRefresh: true,
-              onPullToRefresh: _onPullToRefresh,
-              embedded: embedded,
-              leadingSlivers: growthSlivers,
               categoriesError: state.errorMessage,
-              onCategoriesRetry: () => context
-                  .read<CategoriesBloc>()
-                  .add(FetchCategoriesListEvent()),
             );
           }
           return _ErrorState(
             message: state.errorMessage,
-            onRetry: () =>
-                context.read<CategoriesBloc>().add(FetchCategoriesListEvent()),
+            onRetry: () => context
+                .read<CategoriesBloc>()
+                .add(FetchCategoriesListEvent(sector: _sector)),
           );
         }
         if (state is FetchCategoriesListSuccess) {
           final categories = state.result.items;
-          if (categories.isEmpty &&
-              !_popularLoading &&
-              _popularProducts.isEmpty) {
+          if (categories.isEmpty && !hasOtherContent()) {
             return const _EmptyState();
           }
-          return _CategoriesGrid(
-            categories: categories,
-            showAll: _showAllCategories,
-            vendors: _vendors,
-            vendorsLoading: _vendorsLoading,
-            vendorsError: _vendorsError,
-            selectedSector: _sector,
-            onSectorSelected: _onSectorSelected,
-            availableSectors: _availableSectors,
-            popularProducts: _popularProducts,
-            popularLoading: _popularLoading,
-            onCategoryTap: (category) => _onCategoryTap(context, category),
-            onShowMore: () => setState(() => _showAllCategories = true),
-            usePullToRefresh: true,
-            onPullToRefresh: _onPullToRefresh,
-            embedded: embedded,
-            leadingSlivers: growthSlivers,
-          );
+          return grid(categories: categories, showAll: _showAllCategories);
         }
-        // Initial / other states: still surface popular if already loaded.
-        if (_popularLoading || _popularProducts.isNotEmpty) {
-          return _CategoriesGrid(
-            categories: const [],
-            showAll: true,
-            vendors: _vendors,
-            vendorsLoading: _vendorsLoading,
-            vendorsError: _vendorsError,
-            selectedSector: _sector,
-            onSectorSelected: _onSectorSelected,
-            availableSectors: _availableSectors,
-            popularProducts: _popularProducts,
-            popularLoading: _popularLoading,
-            onCategoryTap: (category) => _onCategoryTap(context, category),
-            onShowMore: () => setState(() => _showAllCategories = true),
-            usePullToRefresh: true,
-            onPullToRefresh: _onPullToRefresh,
-            embedded: embedded,
-            leadingSlivers: growthSlivers,
-          );
+        // Initial / other states: still surface what has already loaded.
+        if (hasOtherContent()) {
+          return grid(categories: const [], showAll: true);
         }
         return const SizedBox.shrink();
       },
     );
-
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -512,6 +569,14 @@ class _AllCategoriesBodyState extends State<_AllCategoriesBody> {
           },
         ),
         const SizedBox(height: 4),
+        // Pinned above the scrolling page, and outside the loading, empty
+        // and error states below: whatever a pill leads to, the pills stay
+        // on screen, so there is always a way back to All.
+        _SectorChips(
+          selected: _sector,
+          onSelected: _onSectorSelected,
+          available: _availableSectors,
+        ),
         Expanded(child: gridBody),
       ],
     );
@@ -725,7 +790,9 @@ List<({String? key, String label})> _sectorChipSpecs(
   ];
 }
 
-/// Sector chips above "Browse by store".
+/// Vendor type pills pinned at the top of the Delivery feed: All,
+/// Restaurants, Pharmacy, ... Picking one narrows categories, stores and
+/// Most Popular together.
 ///
 /// The door to the sectors this app could never reach: pharmacy and auto
 /// parts have had their own catalogue fields, licence gates and tested order
@@ -758,8 +825,9 @@ class _SectorChips extends StatelessWidget {
     final chips = _sectorChipSpecs(context, available);
     if (chips.isEmpty) return const SizedBox.shrink();
 
-    return SizedBox(
+    return Container(
       height: 44,
+      margin: const EdgeInsets.only(top: 8, bottom: 4),
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -1181,13 +1249,9 @@ class _CategoriesGrid extends StatelessWidget {
   final bool vendorsLoading;
   final String? vendorsError;
 
-  /// Which sector "Browse by store" is narrowed to, and how to change it.
-  /// Passed in rather than held here for the same reason `vendors` is: the
-  /// list and the filter that produced it live in _AllCategoriesBodyState,
-  /// which owns the request.
+  /// The vendor type the page is narrowed to (null = all), for wording only:
+  /// the pills that change it sit above this grid, in _AllCategoriesBody.
   final String? selectedSector;
-  final ValueChanged<String?> onSectorSelected;
-  final List<VendorSectorOption> availableSectors;
   final List<PopularProductModel> popularProducts;
   final bool popularLoading;
   final void Function(CategoryTreeModel) onCategoryTap;
@@ -1208,8 +1272,6 @@ class _CategoriesGrid extends StatelessWidget {
     required this.vendorsLoading,
     required this.vendorsError,
     required this.selectedSector,
-    required this.onSectorSelected,
-    required this.availableSectors,
     required this.popularProducts,
     required this.popularLoading,
     required this.onCategoryTap,
@@ -1343,22 +1405,9 @@ class _CategoriesGrid extends StatelessWidget {
             ),
           ),
         ],
-        // THE CHIPS SIT OUTSIDE THE THREE BRANCHES BELOW, on purpose.
-        //
-        // The empty branch hides the whole section "for cleaner UI". Put the
-        // chips inside it and picking a sector with no shops would take the
-        // chips away with the list, leaving no way back to All - the customer
-        // would be stuck on an empty screen with nothing to press. So the
-        // header and the chips are rendered once, here, and only the CONTENT
-        // below varies.
+        // The header stays in every branch below; only the content varies,
+        // so a type with no stores says so instead of vanishing.
         const SliverToBoxAdapter(child: _SectionHeader('Browse by store')),
-        SliverToBoxAdapter(
-          child: _SectorChips(
-            selected: selectedSector,
-            onSelected: onSectorSelected,
-            available: availableSectors,
-          ),
-        ),
         if (vendorsLoading) ...[
           SliverToBoxAdapter(
             child: SizedBox(
@@ -1375,7 +1424,7 @@ class _CategoriesGrid extends StatelessWidget {
               child: Text(
                 selectedSector == null
                     ? 'No stores to show right now.'
-                    : 'No stores in this category yet.',
+                    : 'No stores of this type yet.',
                 style: TextStyle(
                   fontSize: 13,
                   color: Theme.of(context).colorScheme.onSurfaceVariant,

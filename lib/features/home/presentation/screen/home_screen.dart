@@ -5,8 +5,6 @@ import 'package:hudhud_delivery/core/theme/system_ui_style.dart';
 import 'package:hudhud_delivery/features/settings/presentation/screen/notifications_screen.dart';
 import 'package:hudhud_delivery/core/l10n/context_l10n.dart';
 import 'package:hudhud_delivery/features/delivery/presentation/screens/all_categories_screen.dart';
-import 'package:hudhud_delivery/features/vendors/data/data_provider/vendors_data_provider.dart';
-import 'package:hudhud_delivery/features/vendors/data/repository/vendors_repository.dart';
 // import 'package:hudhud_delivery/features/handyman/presentation/screens/handyman_screen.dart';
 import 'package:hudhud_delivery/features/courier/presentation/screens/courier_screen.dart';
 import 'package:hudhud_delivery/features/courier/utils/courier_send_request.dart';
@@ -82,13 +80,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   HomeServiceMode _serviceMode = HomeServiceMode.courier;
 
-  /// Sectors the server says have a live shop. Decides whether the Pharmacy
-  /// and Spare parts tiles exist at all — see HomeServiceTabBar for why they
-  /// are not simply hardcoded. Empty until the call returns, so Home renders
-  /// its two familiar tiles first and gains the others only if there is
-  /// something behind them.
-  Set<String> _availableSectors = const <String>{};
-
   bool _verificationPromptOpen = false;
   bool _verifyBannerDismissed = false;
   bool _launchPromptSequenceStarted = false;
@@ -103,7 +94,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     widget.homeTabActivation.addListener(_onHomeTabActivation);
     OnboardingTourController.replaySignal.addListener(_onReplayTourRequested);
     _loadUserData();
-    _loadAvailableSectors();
     _requestLocationAndUpdate(resumeRefresh: false);
     WidgetsBinding.instance.addPostFrameCallback((_) => _runLaunchPromptSequence());
   }
@@ -172,26 +162,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _requestLocationAndUpdate(resumeRefresh: true);
-    }
-  }
-
-  /// Which sectors have a shop behind them, so Home can decide whether the
-  /// Pharmacy and Spare parts tiles are worth drawing.
-  ///
-  /// Failure is silent and leaves the set empty: a home screen must not break
-  /// over a decoration, and "no tile" is the right answer when we cannot
-  /// confirm there is anything to show.
-  Future<void> _loadAvailableSectors() async {
-    try {
-      final repository = VendorsRepository(
-        vendorsDataProvider:
-            VendorsDataProvider(apiService: ApiService.instance),
-      );
-      final sectors = await repository.getAvailableSectors();
-      if (!mounted) return;
-      setState(() => _availableSectors = sectors.toSet());
-    } catch (_) {
-      // Leave _availableSectors empty.
     }
   }
 
@@ -322,7 +292,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         return;
       }
 
-      // No GPS fix — check if permanently denied and prompt.
+      // No GPS fix â€” check if permanently denied and prompt.
       if (StartupLocationService.isPermanentlyDenied ||
           await CustomLocationService.isLocationPermissionPermanentlyDenied()) {
         if (mounted) {
@@ -513,9 +483,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   ),
                 ],
                 const SizedBox(height: 16),
+                // Send a package | Delivery only. Pharmacy, spare parts and
+                // every other vendor type are pills inside Delivery now, so a
+                // type has one way in rather than a tile here and a pill there.
                 HomeServiceTabBar(
                   selected: _serviceMode,
-                  availableSectors: _availableSectors,
                   tourKeys: _tourKeys,
                   onSelected: (mode) {
                     setState(() => _serviceMode = mode);
@@ -536,20 +508,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     children: const [
                       CourierScreen(),
                       AllCategoriesScreen(embedded: true),
-                      // Index order must match HomeServiceMode exactly; the
-                      // two sector panes are appended for that reason.
+                      // Index order must match HomeServiceMode exactly.
                       // TaxiScreen(), // TODO: restore when Taxi launches
                       ServiceComingSoonScreen(mode: HomeServiceMode.taxi),
                       // HandymanScreen(embedded: true), // TODO: restore when Handyman launches
                       ServiceComingSoonScreen(mode: HomeServiceMode.handyman),
-                      AllCategoriesScreen(
-                        embedded: true,
-                        initialSector: 'pharmacy',
-                      ),
-                      AllCategoriesScreen(
-                        embedded: true,
-                        initialSector: 'spare_parts',
-                      ),
+                      // Pharmacy and spare parts: no tile leads here any more
+                      // (they are pills in Delivery). Empty, so IndexedStack
+                      // no longer builds two extra feeds and their requests
+                      // at every launch.
+                      SizedBox.shrink(),
+                      SizedBox.shrink(),
                     ],
                   ),
                 ),
