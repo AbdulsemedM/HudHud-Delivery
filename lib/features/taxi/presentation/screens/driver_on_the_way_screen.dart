@@ -18,6 +18,8 @@ import 'package:hudhud_delivery/features/taxi/data/ride_data_provider.dart';
 import 'package:hudhud_delivery/features/taxi/utils/ride_payment_helper.dart';
 import 'package:shimmer/shimmer.dart';
 import 'package:hudhud_delivery/core/utils/phone_dialer.dart';
+import 'package:hudhud_delivery/core/utils/heading_marker_icon.dart';
+import 'package:hudhud_delivery/core/utils/vehicle_motion.dart';
 
 class DriverOnTheWayScreen extends StatefulWidget {
   final LatLng pickupLocation;
@@ -55,7 +57,8 @@ class DriverOnTheWayScreen extends StatefulWidget {
   State<DriverOnTheWayScreen> createState() => _DriverOnTheWayScreenState();
 }
 
-class _DriverOnTheWayScreenState extends State<DriverOnTheWayScreen> {
+class _DriverOnTheWayScreenState extends State<DriverOnTheWayScreen>
+    with SingleTickerProviderStateMixin {
   final RideDataProvider _rideDataProvider = RideDataProvider();
   late final PaymentRepository _paymentRepository;
   gmaps.GoogleMapController? _mapController;
@@ -63,6 +66,15 @@ class _DriverOnTheWayScreenState extends State<DriverOnTheWayScreen> {
   String _driverName = 'Driver';
   String? _driverPhone;
   Timer? _pollTimer;
+
+  /// How often the driver's position is polled - and so how long each leg
+  /// of the marker's travel lasts. See VehicleMotion.
+  static const Duration _pollInterval = Duration(seconds: 8);
+
+  /// Slides the driver's marker between polls and turns it to face the way
+  /// it is going, instead of teleporting it every eight seconds.
+  late final VehicleMotion _driverMotion;
+  gmaps.BitmapDescriptor? _driverIcon;
   List<LatLng>? _routePolylinePoints;
   double? _routeDistanceKm;
   bool _isLoadingRoute = true;
@@ -83,10 +95,18 @@ class _DriverOnTheWayScreenState extends State<DriverOnTheWayScreen> {
     _driverName = widget.driverName;
     _driverPhone = widget.driverPhone;
     _driverPosition = widget.driverPosition;
+    _driverMotion = VehicleMotion(vsync: this);
+    final initial = widget.driverPosition;
+    if (initial != null) {
+      _driverMotion.moveTo(MotionPoint(initial.latitude, initial.longitude));
+    }
+    HeadingMarkerIcon.load().then((icon) {
+      if (mounted) setState(() => _driverIcon = icon);
+    });
     _loadMapsAvailability();
     _fetchRouteDirections();
     _pollTimer = Timer.periodic(
-      const Duration(seconds: 8),
+      _pollInterval,
       (_) => _refreshActiveRide(),
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -97,6 +117,7 @@ class _DriverOnTheWayScreenState extends State<DriverOnTheWayScreen> {
   @override
   void dispose() {
     _pollTimer?.cancel();
+    _driverMotion.dispose();
     super.dispose();
   }
 
@@ -160,6 +181,16 @@ class _DriverOnTheWayScreenState extends State<DriverOnTheWayScreen> {
       final loc = _parseDriverLocation(ride);
       if (loc != null) _driverPosition = loc;
     });
+    final loc = _driverPosition;
+    if (loc != null) {
+      // Reduced motion: the true position, with no travel between polls.
+      final reduced = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+      _driverMotion.moveTo(
+        MotionPoint(loc.latitude, loc.longitude),
+        expectedInterval: _pollInterval,
+        animate: !reduced,
+      );
+    }
   }
 
   Map<String, dynamic>? _unwrapRidePayload(dynamic data) {
@@ -620,6 +651,20 @@ class _DriverOnTheWayScreenState extends State<DriverOnTheWayScreen> {
       );
     }
 
+    // Listens to the driver's motion so only the map rebuilds each frame
+    // while the marker travels, not the whole screen.
+    return ListenableBuilder(
+      listenable: _driverMotion,
+      builder: (context, _) => _buildMap(),
+    );
+  }
+
+  Widget _buildMap() {
+    // The ANIMATED position, not the last one polled.
+    final animated = _driverMotion.position;
+    final driverAt = animated != null
+        ? gmaps.LatLng(animated.latitude, animated.longitude)
+        : (_driverPosition != null ? _toG(_driverPosition!) : null);
     return gmaps.GoogleMap(
       initialCameraPosition: gmaps.CameraPosition(
         target: _toG(widget.pickupLocation),
@@ -633,13 +678,21 @@ class _DriverOnTheWayScreenState extends State<DriverOnTheWayScreen> {
             gmaps.BitmapDescriptor.hueGreen,
           ),
         ),
-        if (_driverPosition != null)
+        if (driverAt != null)
           gmaps.Marker(
             markerId: const gmaps.MarkerId('driver'),
-            position: _toG(_driverPosition!),
-            icon: gmaps.BitmapDescriptor.defaultMarkerWithHue(
-              gmaps.BitmapDescriptor.hueYellow,
-            ),
+            position: driverAt,
+            // Faces the way the driver is moving: a top-down arrow, turned
+            // about its centre, flat so it stays on the road if the map
+            // rotates. See HeadingMarkerIcon and VehicleMotion.
+            rotation: _driverMotion.bearing,
+            anchor: const Offset(0.5, 0.5),
+            flat: true,
+            zIndexInt: 3,
+            icon: _driverIcon ??
+                gmaps.BitmapDescriptor.defaultMarkerWithHue(
+                  gmaps.BitmapDescriptor.hueOrange,
+                ),
           ),
         gmaps.Marker(
           markerId: const gmaps.MarkerId('destination'),

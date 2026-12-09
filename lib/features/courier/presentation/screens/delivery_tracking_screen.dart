@@ -22,8 +22,8 @@ import 'package:hudhud_delivery/features/courier/presentation/widgets/delivery_s
 import 'package:hudhud_delivery/features/courier/data/repository/courier_repository.dart';
 import 'package:hudhud_delivery/features/courier/presentation/theme/courier_theme.dart';
 import 'package:hudhud_delivery/features/courier/presentation/widgets/driver_contact_card.dart';
+import 'package:hudhud_delivery/core/utils/heading_marker_icon.dart';
 import 'package:hudhud_delivery/core/utils/vehicle_motion.dart';
-import 'package:hudhud_delivery/features/courier/presentation/widgets/nearby_driver_markers.dart';
 import 'package:hudhud_delivery/features/courier/utils/delivery_notification.dart';
 import 'package:hudhud_delivery/features/courier/utils/delivery_status.dart';
 import 'package:hudhud_delivery/features/chat/utils/chat_navigation.dart';
@@ -73,11 +73,15 @@ class _DeliveryTrackingScreenState extends State<DeliveryTrackingScreen>
   gmaps.GoogleMapController? _mapController;
   LatLng? _vehiclePosition;
 
-  /// Walks the marker between polled positions instead of teleporting it.
-  /// See VehicleMotion for why it is linear and when it snaps.
+  /// Walks the marker between polled positions instead of teleporting it,
+  /// and turns it to face the way it is going. See VehicleMotion for why it
+  /// is linear, when it snaps, and how it turns.
   late final VehicleMotion _vehicleMotion;
   Timer? _pollTimer;
-  gmaps.BitmapDescriptor? _deliveryGuyIcon;
+
+  /// Drawn from above, pointing north, so rotating it by the bearing points
+  /// it along the road. See HeadingMarkerIcon.
+  gmaps.BitmapDescriptor? _courierIcon;
 
   Map<String, dynamic>? _trackData;
   DeliveryLiveTracking? _liveTracking;
@@ -95,20 +99,16 @@ class _DeliveryTrackingScreenState extends State<DeliveryTrackingScreen>
 
   @override
   void initState() {
-    _vehicleMotion = VehicleMotion(
-      vsync: this,
-      // Only the marker moves, so only the marker's frame is rebuilt.
-      onChanged: () {
-        if (mounted) setState(() {});
-      },
-    );
+    // No onChanged: the map listens to it directly, so a moving courier
+    // rebuilds the map each frame - not this whole screen.
+    _vehicleMotion = VehicleMotion(vsync: this);
     super.initState();
     _courierRepository = CourierRepository(
       courierDataProvider: CourierDataProvider(
         apiService: ApiService.instance,
       ),
     );
-    _loadDeliveryGuyIcon();
+    _loadCourierIcon();
 
     if (widget.pickupPosition != null && widget.deliveryPosition != null) {
       _fetchRouteDirections(
@@ -131,10 +131,10 @@ class _DeliveryTrackingScreenState extends State<DeliveryTrackingScreen>
     }
   }
 
-  Future<void> _loadDeliveryGuyIcon() async {
-    final icon = await loadDeliveryGuyMapIcon();
-    if (!mounted || icon == null) return;
-    setState(() => _deliveryGuyIcon = icon);
+  Future<void> _loadCourierIcon() async {
+    final icon = await HeadingMarkerIcon.load();
+    if (!mounted) return;
+    setState(() => _courierIcon = icon);
   }
 
   String _friendlyStatus(BuildContext context, String raw) =>
@@ -183,13 +183,14 @@ class _DeliveryTrackingScreenState extends State<DeliveryTrackingScreen>
   /// phone to stop animating still gets a correct position - on a map the
   /// position is the content, and the motion only ever existed to make the
   /// gaps between readings legible.
-  void _driveMarkerTo(LatLng point, {Duration? interval}) {
+  void _driveMarkerTo(LatLng point, {Duration? interval, double? heading}) {
     final reduced = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
     // latlong2 in, map-agnostic point out. VehicleMotion belongs to neither
     // package precisely so this conversion is explicit and in one place.
     _vehicleMotion.moveTo(
       MotionPoint(point.latitude, point.longitude),
       expectedInterval: interval,
+      heading: heading,
       animate: !reduced,
     );
   }
@@ -577,6 +578,9 @@ class _DeliveryTrackingScreenState extends State<DeliveryTrackingScreen>
         _driveMarkerTo(
           _vehiclePosition!,
           interval: Duration(seconds: nextPoll),
+          // Only consulted before the marker has moved: it decides which way
+          // the arrow points on the first fix.
+          heading: live.driverLocation?.heading,
         );
       }
       if (terminal) {
@@ -639,6 +643,36 @@ class _DeliveryTrackingScreenState extends State<DeliveryTrackingScreen>
     }
   }
 
+  /// [markers] plus the courier, where VehicleMotion has them this frame.
+  ///
+  /// The ANIMATED position, not the last one polled: between fixes those
+  /// differ, and the whole point is that the customer sees the difference.
+  Set<gmaps.Marker> _withCourier(Set<gmaps.Marker> markers) {
+    final animated = _vehicleMotion.position;
+    final vehicleAt = animated != null
+        ? gmaps.LatLng(animated.latitude, animated.longitude)
+        : (_vehiclePosition != null ? _toG(_vehiclePosition!) : null);
+    if (vehicleAt == null) return markers;
+    return {
+      ...markers,
+      gmaps.Marker(
+        markerId: const gmaps.MarkerId('vehicle'),
+        position: vehicleAt,
+        rotation: _vehicleMotion.bearing,
+        // Turns about its centre, which is the courier's position; flat, so
+        // the arrow stays on the road when the map itself is rotated.
+        anchor: const Offset(0.5, 0.5),
+        flat: true,
+        // Above the stop pins it drives over.
+        zIndexInt: 3,
+        icon: _courierIcon ??
+            gmaps.BitmapDescriptor.defaultMarkerWithHue(
+              gmaps.BitmapDescriptor.hueOrange,
+            ),
+      ),
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     // Calculate center point for map
@@ -669,27 +703,8 @@ class _DeliveryTrackingScreenState extends State<DeliveryTrackingScreen>
         ),
       );
     }
-    // The ANIMATED position, not the last one polled: between fixes those
-    // differ, and the whole point is that the customer sees the difference.
-    final animated = _vehicleMotion.position;
-    final vehicleAt = animated != null
-        ? gmaps.LatLng(animated.latitude, animated.longitude)
-        : (_vehiclePosition != null ? _toG(_vehiclePosition!) : null);
-    if (vehicleAt != null) {
-      markers.add(
-        gmaps.Marker(
-          markerId: const gmaps.MarkerId('vehicle'),
-          position: vehicleAt,
-          rotation: _vehicleMotion.bearing,
-          anchor: const Offset(0.5, 0.5),
-          flat: true,
-          icon: _deliveryGuyIcon ??
-              gmaps.BitmapDescriptor.defaultMarkerWithHue(
-                gmaps.BitmapDescriptor.hueViolet,
-              ),
-        ),
-      );
-    }
+    // The courier's own marker is added inside the map's ListenableBuilder
+    // (see _withCourier), so its per-frame movement rebuilds only the map.
     final stops = _stops;
     final multiStop = stops.length > 1;
     final currentStop =
@@ -806,17 +821,20 @@ class _DeliveryTrackingScreenState extends State<DeliveryTrackingScreen>
               backgroundColor: HomeColors.backgroundOf(context),
               body: Stack(
                 children: [
-                  gmaps.GoogleMap(
-                    initialCameraPosition: gmaps.CameraPosition(
-                      target: _toG(mapCenter),
-                      zoom: 13.0,
+                  ListenableBuilder(
+                    listenable: _vehicleMotion,
+                    builder: (context, _) => gmaps.GoogleMap(
+                      initialCameraPosition: gmaps.CameraPosition(
+                        target: _toG(mapCenter),
+                        zoom: 13.0,
+                      ),
+                      markers: _withCourier(markers),
+                      polylines: polylines,
+                      onMapCreated: (controller) {
+                        _mapController = controller;
+                        _fitBounds();
+                      },
                     ),
-                    markers: markers,
-                    polylines: polylines,
-                    onMapCreated: (controller) {
-                      _mapController = controller;
-                      _fitBounds();
-                    },
                   ),
                   // Back
                   Positioned(

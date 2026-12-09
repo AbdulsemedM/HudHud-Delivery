@@ -48,6 +48,23 @@ void main() {
   /// Put the marker exactly here, with no leg in flight.
   void placeAt(MotionPoint point) => motion.moveTo(point, animate: false);
 
+  /// Run frames until any leg or turn in flight is long finished. Two pumps:
+  /// a ticker's first frame is its zero point and moves nothing.
+  Future<void> settle(WidgetTester tester) async {
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 25));
+  }
+
+  /// A test that runs frames. Halts the motion at the end, because
+  /// testWidgets fails a test that leaves a ticker scheduled - and its check
+  /// runs before tearDown gets the chance to dispose.
+  void motionTest(String name, Future<void> Function(WidgetTester) body) {
+    testWidgets(name, (tester) async {
+      await body(tester);
+      motion.halt();
+    });
+  }
+
   group('the first reading', () {
     test('is drawn exactly where it is, with no slide from nowhere', () {
       motion.moveTo(start);
@@ -69,17 +86,21 @@ void main() {
           reason: 'Still at the old point until a frame runs.');
     });
 
-    test('faces the direction of travel', () {
+    // Frames must run: the turn is animated.
+    motionTest('faces the direction of travel', (tester) async {
       placeAt(start);
       motion.moveTo(const MotionPoint(9.0232, 38.7468)); // due north
+      await settle(tester);
       expect(motion.bearing, closeTo(0, 1));
 
       placeAt(start);
       motion.moveTo(const MotionPoint(9.0222, 38.7478)); // due east
+      await settle(tester);
       expect(motion.bearing, closeTo(90, 1));
 
       placeAt(start);
       motion.moveTo(const MotionPoint(9.0212, 38.7468)); // due south
+      await settle(tester);
       expect(motion.bearing, closeTo(180, 1));
     });
 
@@ -187,6 +208,131 @@ void main() {
       );
 
       expect(motion.isMoving, isTrue);
+    });
+  });
+
+  group('turning', () {
+    /// The arrow must never snap round: a heading change is a turn the
+    /// customer watches, and it has to read as one.
+    motionTest('turns smoothly instead of snapping', (tester) async {
+      placeAt(start);
+      motion.moveTo(const MotionPoint(9.0222, 38.7478)); // due east
+
+      expect(motion.bearing, 0, reason: 'No frame has run yet.');
+
+      await tester.pump(); // starts the ticker
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(motion.bearing, greaterThan(5));
+      expect(motion.bearing, lessThan(85),
+          reason: 'Partway round after one short frame, not already there.');
+
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(motion.bearing, closeTo(90, 1),
+          reason: 'A turn is done within ~300ms.');
+    });
+
+    /// 350 degrees to 10 is a 20-degree turn. Going the long way round spins
+    /// the marker through south, which looks like a U-turn.
+    motionTest('takes the shortest way round', (tester) async {
+      motion.moveTo(start, heading: 350); // first fix, facing NNW
+      expect(motion.bearing, 350);
+
+      // ~111m at a bearing of about 10 degrees (NNE).
+      motion.moveTo(const MotionPoint(9.0232, 38.74699));
+      await tester.pump();
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        final b = motion.bearing;
+        expect(b >= 349 || b <= 11, isTrue,
+            reason: 'Bearing $b is the long way round.');
+      }
+    });
+
+    motionTest('a device heading is used only before the marker has moved',
+        (tester) async {
+      motion.moveTo(start, heading: 270);
+      expect(motion.bearing, 270, reason: 'First fix: face the device heading.');
+
+      // Moving due north; a stale device heading must not override travel.
+      motion.moveTo(const MotionPoint(9.0232, 38.7468), heading: 180);
+      await settle(tester);
+      expect(motion.bearing, closeTo(0, 1));
+    });
+
+    motionTest('a stopped marker finishes its turn', (tester) async {
+      placeAt(start);
+      motion.moveTo(const MotionPoint(9.0222, 38.7478)); // east
+      motion.halt();
+
+      expect(motion.bearing, closeTo(90, 1),
+          reason: 'Halting must not freeze the arrow pointing half-way.');
+    });
+  });
+
+  group('a new reading mid-leg', () {
+    /// THE BUG THIS FILE ONCE HAD: the leg's clock was the ticker's, which
+    /// kept running across legs, so a fix arriving mid-leg started the next
+    /// leg already part-way done - and the marker jumped forward.
+    motionTest('carries on from where the marker is drawn, without a jump',
+        (tester) async {
+      placeAt(start);
+      motion.moveTo(
+        const MotionPoint(9.0242, 38.7468), // ~222m north
+        expectedInterval: const Duration(seconds: 2),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1)); // half way
+      final drawn = motion.position!;
+
+      motion.moveTo(
+        const MotionPoint(9.0242, 38.7478), // turn east
+        expectedInterval: const Duration(seconds: 2),
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+
+      final next = motion.position!;
+      expect((next.latitude - drawn.latitude).abs(), lessThan(0.00005),
+          reason: 'One frame later the marker is still next to where it was '
+              '(0.00005 degrees is ~5m), not leapt along the new leg.');
+      expect((next.longitude - drawn.longitude).abs(), lessThan(0.00005));
+
+      await tester.pump(const Duration(seconds: 3));
+      expect(motion.position, const MotionPoint(9.0242, 38.7478));
+    });
+
+    motionTest('the same target again does not restart the leg',
+        (tester) async {
+      placeAt(start);
+      const target = MotionPoint(9.0232, 38.7468);
+      motion.moveTo(target, expectedInterval: const Duration(seconds: 2));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      // A poll with no new fix repeats the last position.
+      motion.moveTo(target, expectedInterval: const Duration(seconds: 2));
+      await tester.pump(const Duration(milliseconds: 1100));
+
+      expect(motion.position, target,
+          reason: 'Arrives on the original schedule, not 2s later.');
+      expect(motion.isMoving, isFalse);
+    });
+  });
+
+  group('listening', () {
+    /// The screens listen from just the map, so a moving marker rebuilds the
+    /// map - not the page around it.
+    motionTest('notifies listeners every frame it moves', (tester) async {
+      var heard = 0;
+      motion.addListener(() => heard++);
+      placeAt(start);
+      motion.moveTo(const MotionPoint(9.0232, 38.7468),
+          expectedInterval: const Duration(seconds: 1));
+      final before = heard;
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pump(const Duration(milliseconds: 16));
+
+      expect(heard, greaterThan(before));
     });
   });
 
