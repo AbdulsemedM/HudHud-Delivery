@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import '../../firebase_options.dart';
+import '../../features/calls/incoming_call_router.dart';
 
 /// Handles FCM initialization, token, and message callbacks (foreground, background, opened).
 ///
@@ -94,6 +95,15 @@ class FcmService {
   /// [localPayload] is set when opened from a foreground local notification.
   void Function(RemoteMessage? message, {String? localPayload})?
       onNotificationTap;
+
+  /// Callback for a call push that arrives while the app is OPEN.
+  ///
+  /// Without it a call in the foreground became an ordinary banner, and the
+  /// ring screen appeared only if the customer happened to tap it -- so a
+  /// support agent or courier rang, the customer saw "Incoming call" slide
+  /// past, and the call was logged missed. Every call in production had
+  /// ended that way.
+  void Function(RemoteMessage message)? onIncomingCall;
 
   /// Initialize Firebase and FCM. Call once from main().
   static Future<FcmService> initialize() async {
@@ -207,6 +217,15 @@ class FcmService {
   }
 
   Future<void> _handleForegroundMessage(RemoteMessage message) async {
+    // A ring takes over the screen; it is not a banner to tap. Lifecycle
+    // pushes for a call (accepted, ended) are not shown either -- the call
+    // screen applies them, and "Call update" in the tray is just noise.
+    if (onIncomingCall != null &&
+        IncomingCallPush.fromData(Map<String, dynamic>.from(message.data)) !=
+            null) {
+      onIncomingCall!(message);
+      return;
+    }
     await showFcmLocalNotification(
       localNotifications: _localNotifications,
       message: message,

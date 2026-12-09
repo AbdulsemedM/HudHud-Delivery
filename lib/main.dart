@@ -98,6 +98,11 @@ void main() async {
         localPayload: localPayload,
       );
     };
+    // Same route as a tap: the router puts a call first and presents the
+    // ring screen rather than navigating anywhere.
+    fcmService.onIncomingCall = (message) {
+      openNotificationFromFcm(navigatorKey, message: message);
+    };
     fcmService.onTokenRefresh = (token) async {
       final authService = AuthService();
       if (await authService.isAuthenticated()) {
