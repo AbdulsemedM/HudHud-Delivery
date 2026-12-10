@@ -23,6 +23,7 @@ import 'package:hudhud_delivery/features/courier/data/repository/courier_reposit
 import 'package:hudhud_delivery/features/courier/presentation/theme/courier_theme.dart';
 import 'package:hudhud_delivery/features/courier/presentation/widgets/driver_contact_card.dart';
 import 'package:hudhud_delivery/core/utils/heading_marker_icon.dart';
+import 'package:hudhud_delivery/core/utils/route_snap.dart';
 import 'package:hudhud_delivery/core/utils/vehicle_motion.dart';
 import 'package:hudhud_delivery/features/courier/utils/delivery_notification.dart';
 import 'package:hudhud_delivery/features/courier/utils/delivery_status.dart';
@@ -94,6 +95,19 @@ class _DeliveryTrackingScreenState extends State<DeliveryTrackingScreen>
   List<LatLng>? _routePolylinePoints;
   GeoPoint? _lastRouteOrigin;
   GeoPoint? _lastRouteDestination;
+
+  /// Where the courier was last drawn on [_routePolylinePoints]; the route
+  /// is drawn from here on, so the stretch already ridden disappears.
+  RouteSnap? _routeProgress;
+  RouteSnap? _lastSnap;
+
+  /// Within this of the route, the courier is drawn ON it. GPS in a city is
+  /// routinely 10-40 m off, which is the next street over.
+  static const double _snapToRouteMetres = 40;
+
+  /// Further than this from the route, the courier has really left it
+  /// (a detour, a different road), so fetch a new one from where they are.
+  static const double _rerouteMetres = 50;
 
   late final CourierRepository _courierRepository;
 
@@ -193,6 +207,23 @@ class _DeliveryTrackingScreenState extends State<DeliveryTrackingScreen>
       heading: heading,
       animate: !reduced,
     );
+  }
+
+  /// Where to draw a reported courier position: on the route when it is
+  /// close to it, otherwise exactly where reported.
+  LatLng _onRoute(LatLng reported) {
+    final route = _routePolylinePoints;
+    if (route == null || route.length < 2) return reported;
+    final snap = RouteSnap.nearest(route, reported);
+    if (snap == null || snap.distanceMetres > _snapToRouteMetres) {
+      return reported;
+    }
+    // Trim the drawn route at the PREVIOUS reading, which is where the
+    // marker starts its glide from: trimming at this one would leave a gap
+    // between the marker and the line until the marker caught up.
+    _routeProgress = _lastSnap ?? snap;
+    _lastSnap = snap;
+    return snap.point;
   }
 
   LatLng? _parseDriverLocation(Map<String, dynamic>? data) {
@@ -340,6 +371,23 @@ class _DeliveryTrackingScreenState extends State<DeliveryTrackingScreen>
         _lastRouteDestination!.longitude == destination.longitude;
     if (same && _routePolylinePoints != null) return;
 
+    // The tracking payload's route origin is the courier's latest reported
+    // position, so this used to fetch a brand-new route on every poll - one
+    // that started at the raw GPS reading, wherever it had drifted. Keep the
+    // route while the courier is still on it; it is what lets the marker be
+    // drawn on the road (see _onRoute).
+    final sameDestination = _lastRouteDestination != null &&
+        _lastRouteDestination!.latitude == destination.latitude &&
+        _lastRouteDestination!.longitude == destination.longitude;
+    final current = _routePolylinePoints;
+    if (sameDestination && current != null && current.length >= 2) {
+      final snap = RouteSnap.nearest(
+        current,
+        LatLng(origin.latitude, origin.longitude),
+      );
+      if (snap != null && snap.distanceMetres <= _rerouteMetres) return;
+    }
+
     _lastRouteOrigin = origin;
     _lastRouteDestination = destination;
     final result = await GoogleDirectionsService.getDirections(
@@ -351,6 +399,9 @@ class _DeliveryTrackingScreenState extends State<DeliveryTrackingScreen>
     if (!mounted) return;
     setState(() {
       _routePolylinePoints = result?.polylinePoints;
+      // Progress was measured along the old route's segments.
+      _routeProgress = null;
+      _lastSnap = null;
     });
   }
 
@@ -463,8 +514,8 @@ class _DeliveryTrackingScreenState extends State<DeliveryTrackingScreen>
           _trackData = result['data'] as Map<String, dynamic>?;
           final parsed = _parseDriverLocation(_trackData);
           if (parsed != null) {
-            _vehiclePosition = parsed;
-            _driveMarkerTo(parsed);
+            _vehiclePosition = _onRoute(parsed);
+            _driveMarkerTo(_vehiclePosition!);
             _retainedDriverPoint = GeoPoint(
               latitude: parsed.latitude,
               longitude: parsed.longitude,
@@ -571,7 +622,8 @@ class _DeliveryTrackingScreenState extends State<DeliveryTrackingScreen>
       _trackingAvailable = live.trackingAvailable;
       _retainedDriverPoint = retained;
       if (retained != null) {
-        _vehiclePosition = LatLng(retained.latitude, retained.longitude);
+        _vehiclePosition =
+            _onRoute(LatLng(retained.latitude, retained.longitude));
         // Timed against the interval the server just told us to poll on, so
         // the marker arrives as the next fix lands rather than stopping
         // dead and waiting - which reads as the driver pulling over.
@@ -765,7 +817,10 @@ class _DeliveryTrackingScreenState extends State<DeliveryTrackingScreen>
           polylineId: const gmaps.PolylineId('route'),
           points:
               _routePolylinePoints != null && _routePolylinePoints!.length >= 2
-                  ? _routePolylinePoints!.map(_toG).toList()
+                  ? (_routeProgress?.remainingOf(_routePolylinePoints!) ??
+                          _routePolylinePoints!)
+                      .map(_toG)
+                      .toList()
                   : [_toG(routeStart), _toG(routeEnd)],
           color: HomeColors.violetOf(context),
           width: 4,
